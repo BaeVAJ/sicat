@@ -86,6 +86,7 @@ function SolicitarMaterial() {
                 cantidad_solicitada: cantidadNum,
                 urgente,
                 id_departamento: usuario?.id_departamento,
+                id_usuario: usuario?.id_usuario,
             });
             showMessage('success', 'Solicitud enviada correctamente.');
             setMaterial('');
