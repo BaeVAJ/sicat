@@ -20,6 +20,7 @@ const Compras = lazy(() => import('./components/Operaciones/Compras/Compras.jsx'
 const Inventario = lazy(() => import('./components/Operaciones/Inventario/Inventario.jsx'));
 const Asignaciones = lazy(() => import('./components/Operaciones/Asignaciones/Asignaciones.jsx'));
 const SolicitarMaterial = lazy(() => import('./components/Operaciones/SolicitarMaterial/SolicitarMaterial.jsx'));
+const VerPedidos = lazy(() => import('./components/Asignaciones/verAsignaciones.jsx'));
 
 function App() {
   return (
@@ -30,6 +31,13 @@ function App() {
             <Route path="/" element={<Navigate to="/Login" replace />} />
             <Route path="/Login" element={<Login />} />
             <Route path="/404" element={<FoFPage />} />
+
+            <Route path="/ver-pedidos" element={
+              <RutaProtegida rolesPermitidos={['admin', 'gerente', 'usuario']}>
+                <VerPedidos/>
+              </RutaProtegida>
+            }
+              />
 
             <Route path="/Inicio" element={
               <RutaProtegida rolesPermitidos={['admin', 'gerente', 'usuario']}>
