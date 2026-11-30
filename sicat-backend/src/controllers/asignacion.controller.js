@@ -142,3 +142,70 @@ export async function devolver(req, res) {
     return enviarErrorInterno(res, err, 'asignacion.devolver');
   } finally { client.release(); }
 }
+
+export async function getMisAsignaciones(req, res) {
+  try {
+    const rol = req.usuario?.rol;
+    const idDepartamento = Number(req.usuario?.id_departamento) || 0;
+    const esAdmin = rol === 'admin';
+
+    const params = esAdmin ? [] : [idDepartamento];
+    const { rows } = await pool.query(`
+      SELECT a.*,
+             pr.nombre AS producto,
+             pr.marca,
+             pr.modelo,
+             COALESCE(pm.descripcion_material, pr.nombre) AS material_solicitado,
+             pm.cantidad_solicitada,
+             pm.estatus AS pedido_estatus,
+             d.nombre AS departamento,
+             dorig.nombre AS departamento_origen
+      FROM ASIGNACION a
+      JOIN DEPARTAMENTO d ON a.id_departamento = d.id_departamento
+      JOIN INVENTARIO i ON a.id_inventario = i.id_inventario
+      LEFT JOIN PRODUCTO pr ON i.id_producto = pr.id_producto
+      LEFT JOIN PEDIDO_MATERIAL pm ON a.id_pedido = pm.id_pedido
+      LEFT JOIN DEPARTAMENTO dorig ON i.id_departamento = dorig.id_departamento
+      ${esAdmin ? '' : 'WHERE a.id_departamento = $1'}
+      ORDER BY a.fecha_asignacion DESC, a.id_asignacion DESC
+    `, params);
+
+    res.json(rows);
+  } catch (err) {
+    return enviarErrorInterno(res, err, 'asignacion.getMisAsignaciones');
+  }
+}
+
+export async function getById(req, res) {
+  const rol = req.usuario?.rol;
+  const idParam = Number(req.params.id);
+  const idDepartamento = rol === 'admin' && Number.isInteger(idParam) && idParam > 0
+    ? idParam
+    : Number(req.usuario?.id_departamento) || 0;
+
+  try {
+    const { rows } = await pool.query(`
+      SELECT a.*,
+             pr.nombre AS producto,
+             pr.marca,
+             pr.modelo,
+             COALESCE(pm.descripcion_material, pr.nombre) AS material_solicitado,
+             pm.cantidad_solicitada,
+             pm.estatus AS pedido_estatus,
+             d.nombre AS departamento,
+             dorig.nombre AS departamento_origen
+      FROM ASIGNACION a
+      JOIN DEPARTAMENTO d ON a.id_departamento = d.id_departamento
+      JOIN INVENTARIO i ON a.id_inventario = i.id_inventario
+      LEFT JOIN PRODUCTO pr ON i.id_producto = pr.id_producto
+      LEFT JOIN PEDIDO_MATERIAL pm ON a.id_pedido = pm.id_pedido
+      LEFT JOIN DEPARTAMENTO dorig ON i.id_departamento = dorig.id_departamento
+      WHERE a.id_departamento = $1
+      ORDER BY a.fecha_asignacion DESC, a.id_asignacion DESC
+    `, [idDepartamento]);
+
+    res.json(rows);
+  } catch (err) {
+    return enviarErrorInterno(res, err, 'asignacion.getById');
+  }
+}
