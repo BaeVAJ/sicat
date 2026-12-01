@@ -1259,7 +1259,7 @@
 }
 
 .facturas-progress-fill--partial {
-    background: linear-gradient(90deg, #f59e0b, #10b981);
+    background: linear-gradient(90deg, #f59e0b, #fcd34d);
 }
 
 .facturas-progress-fill--done {
