@@ -227,7 +227,9 @@ export default function FacturaRow({ factura, expanded, canRegisterPago, isAdmin
                         <span title={uuid || undefined}>{uuid ? `${uuid.substring(0, 13)}...` : '—'}</span>
                         {uuid && <CopyButton onClick={() => on.copy(uuid)} />}
                     </div>
-                    <div className="facturas-table__sub">Compra #{factura.id_compra || '—'}</div>
+                    <div className="facturas-table__sub">
+                        {factura.folio ? `Folio ${factura.folio} · ` : ''}Compra #{factura.id_compra || '—'}
+                    </div>
                     <div className="facturas-show-mobile facturas-table__sub">
                         {mostrarFechaCorta(factura.fecha_emision)} · {factura.metodo_pago || 'PUE'}
                     </div>

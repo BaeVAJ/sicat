@@ -736,7 +736,7 @@ function Facturas() {
                                 type="text"
                                 className="facturas-search-input"
                                 aria-label="Buscar facturas"
-                                placeholder="Buscar por UUID fiscal, empresa, proveedor, RFC o forma de pago..."
+                                placeholder="Buscar por folio, UUID fiscal, equipo/producto, empresa, proveedor o RFC..."
                                 value={search}
                                 onChange={(e) => setSearch(e.target.value)}
                             />

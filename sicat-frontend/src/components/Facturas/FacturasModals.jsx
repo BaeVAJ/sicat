@@ -20,6 +20,7 @@ function formularioFactura(f, initialIdCompra = null) {
         return {
             idCompra: initialIdCompra != null ? String(initialIdCompra) : '',
             uuidFiscal: crypto.randomUUID ? crypto.randomUUID() : '',
+            folio: '',
             rfcEmisor: '',
             rfcReceptor: '',
             fechaEmision: hoyIso(),
@@ -32,6 +33,7 @@ function formularioFactura(f, initialIdCompra = null) {
     return {
         idCompra: f.id_compra != null ? String(f.id_compra) : '',
         uuidFiscal: f.uuid_fiscal || '',
+        folio: f.folio || '',
         rfcEmisor: f.rfc_emisor || '',
         rfcReceptor: f.rfc_receptor || '',
         fechaEmision: f.fecha_emision ? String(f.fecha_emision).slice(0, 10) : hoyIso(),
@@ -109,6 +111,7 @@ export function FacturaFormModal({
         const data = new FormData();
         data.append('id_compra', form.idCompra);
         data.append('uuid_fiscal', form.uuidFiscal.trim());
+        if (editing || form.folio.trim()) data.append('folio', form.folio.trim());
         if (editing || form.rfcEmisor) data.append('rfc_emisor', form.rfcEmisor.trim().toUpperCase());
         if (editing || form.rfcReceptor) data.append('rfc_receptor', form.rfcReceptor.trim().toUpperCase());
         data.append('fecha_emision', form.fechaEmision);
@@ -228,6 +231,17 @@ export function FacturaFormModal({
                             Generar
                         </button>
                     </div>
+                </Field>
+
+                <Field label="Folio de Factura (Proveedor)">
+                    <input
+                        type="text"
+                        className="facturas-input"
+                        placeholder="ej. A-1042 (se autocompleta al cargar el XML)"
+                        maxLength="50"
+                        value={form.folio}
+                        onChange={set('folio')}
+                    />
                 </Field>
 
                 <div className="facturas-grid-2">
@@ -663,7 +677,20 @@ export function FacturaDetailModal({ factura: f, isAdmin, canRegisterPago, busy,
                 <div className="facturas-detail-scroll__inner">
                     <DetailCard label="UUID Fiscal (Folio Digital)">
                         <UuidLine uuid={f.uuid_fiscal} fontSize="0.84rem" onCopy={onCopy} />
+                        {f.folio && (
+                            <div style={{ marginTop: '0.4rem', fontSize: '0.82rem', color: '#cbd5e1' }}>
+                                Folio proveedor: <strong style={{ color: '#f8fafc' }}>{f.folio}</strong>
+                            </div>
+                        )}
                     </DetailCard>
+
+                    {f.productos && (
+                        <DetailCard label="Equipos / Productos incluidos">
+                            <div style={{ fontSize: '0.84rem', color: '#e2e8f0', lineHeight: 1.45 }}>
+                                {f.productos}
+                            </div>
+                        </DetailCard>
+                    )}
 
                     <div className="facturas-grid-2" style={GRID_GAP}>
                         <EntityCard label="Empresa Receptora" nombre={f.empresa || 'Empresa'} rfc={f.rfc_receptor} />
