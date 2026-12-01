@@ -1,6 +1,6 @@
 import pool from '../db/pool.js';
 import { publish } from '../services/eventBus.js';
-import { enviarErrorInterno } from '../utils/errorHandler.js';
+import { enviarErrorInterno, esEnteroPositivo } from '../utils/errorHandler.js';
 
 export async function getAll(req, res) {
   try {
@@ -24,9 +24,12 @@ export async function getAll(req, res) {
 
 export async function create(req, res) {
   const { id_departamento, descripcion_material, cantidad_solicitada, urgente, id_usuario } = req.body;
+  const descripcion = typeof descripcion_material === 'string' ? descripcion_material.trim() : '';
   const cantidad = Number(cantidad_solicitada);
-  if (!descripcion_material?.trim() || !Number.isInteger(cantidad) || cantidad < 1)
+  if (!descripcion || !Number.isInteger(cantidad) || cantidad < 1)
     return res.status(400).json({ error: 'Indica el material y una cantidad válida' });
+  if (descripcion.length > 255)
+    return res.status(400).json({ error: 'La descripción del material no puede exceder 255 caracteres' });
 
   try {
     const rol = req.usuario?.rol;
@@ -41,6 +44,9 @@ export async function create(req, res) {
     if (!department) {
       return res.status(400).json({ error: 'No se encontró el departamento del solicitante' });
     }
+    if (department === 1) {
+      return res.status(400).json({ error: 'El departamento de Sistemas no puede solicitar material a sí mismo' });
+    }
 
     const { rows } = await pool.query(`
       INSERT INTO PEDIDO_MATERIAL
@@ -48,7 +54,7 @@ export async function create(req, res) {
          stock_actual, stock_deseado, urgente, id_usuario)
       VALUES ($1, NULL, $2, $3, 0, $3, $4, $5)
       RETURNING *
-    `, [department, descripcion_material.trim(), cantidad, Boolean(urgente), usuarioSolicitante]);
+    `, [department, descripcion, cantidad, Boolean(urgente), usuarioSolicitante]);
     publish('material-request.created', rows[0]);
     res.status(201).json(rows[0]);
   } catch (err) { return enviarErrorInterno(res, err, 'pedido.create'); }
@@ -62,13 +68,30 @@ export async function atender(req, res) {
   if (!puedeAtender) {
     return res.status(403).json({ error: 'No tienes permisos para atender solicitudes de material' });
   }
+  if (!esEnteroPositivo(req.params.id)) {
+    return res.status(400).json({ error: 'ID de solicitud inválido' });
+  }
+  const idPedido = Number(req.params.id);
 
   try {
+    const { rows: existentes } = await pool.query(
+      'SELECT id_pedido, estatus FROM PEDIDO_MATERIAL WHERE id_pedido = $1',
+      [idPedido]
+    );
+    if (!existentes[0]) {
+      return res.status(404).json({ error: 'Pedido no encontrado' });
+    }
+    if (existentes[0].estatus !== 'PENDIENTE') {
+      return res.status(400).json({ error: 'Solo se pueden atender solicitudes en estado PENDIENTE' });
+    }
+
     const { rows } = await pool.query(`
       UPDATE PEDIDO_MATERIAL SET estatus = 'ENTREGADO'
-      WHERE id_pedido = $1 RETURNING *
-    `, [req.params.id]);
-    if (!rows[0]) return res.status(404).json({ error: 'Pedido no encontrado' });
+      WHERE id_pedido = $1 AND estatus = 'PENDIENTE' RETURNING *
+    `, [idPedido]);
+    if (!rows[0]) {
+      return res.status(400).json({ error: 'Solo se pueden atender solicitudes en estado PENDIENTE' });
+    }
     publish('material-request.updated', rows[0]);
     res.json(rows[0]);
   } catch (err) { return enviarErrorInterno(res, err, 'pedido.atender'); }
@@ -140,22 +163,25 @@ export async function getById(req, res) {
 }
 
 export async function remove(req, res) {
-  const idPedido = Number(req.params.id);
-  if (!Number.isInteger(idPedido) || idPedido <= 0) {
+  if (!esEnteroPositivo(req.params.id)) {
     return res.status(400).json({ error: 'ID de solicitud inválido' });
   }
+  const idPedido = Number(req.params.id);
 
   const rol = req.usuario?.rol;
   const idUsuario = Number(req.usuario?.id_usuario) || 0;
   const idDepartamento = Number(req.usuario?.id_departamento) || 0;
 
+  const client = await pool.connect();
   try {
-    const { rows: existentes } = await pool.query(
-      `SELECT id_pedido, id_usuario, id_departamento, estatus FROM PEDIDO_MATERIAL WHERE id_pedido = $1`,
+    await client.query('BEGIN');
+    const { rows: existentes } = await client.query(
+      `SELECT id_pedido, id_usuario, id_departamento, estatus FROM PEDIDO_MATERIAL WHERE id_pedido = $1 FOR UPDATE`,
       [idPedido]
     );
     const pedido = existentes[0];
     if (!pedido) {
+      await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Solicitud no encontrada' });
     }
 
@@ -165,29 +191,40 @@ export async function remove(req, res) {
       Number(pedido.id_usuario) === idUsuario;
 
     if (!puedeEliminar) {
+      await client.query('ROLLBACK');
       return res.status(403).json({ error: 'No tienes permisos para cancelar esta solicitud' });
     }
 
     if (pedido.estatus !== 'PENDIENTE') {
+      await client.query('ROLLBACK');
       return res.status(400).json({ error: 'Solo se pueden cancelar solicitudes en estado PENDIENTE' });
     }
 
-    const { rows: asignacionesLigadas } = await pool.query(
+    const { rows: asignacionesLigadas } = await client.query(
       `SELECT 1 FROM ASIGNACION WHERE id_pedido = $1 LIMIT 1`,
       [idPedido]
     );
     if (asignacionesLigadas.length > 0) {
+      await client.query('ROLLBACK');
       return res.status(409).json({ error: 'Esta solicitud ya tiene una asignación vinculada y no puede eliminarse' });
     }
 
-    const { rows } = await pool.query(
-      `DELETE FROM PEDIDO_MATERIAL WHERE id_pedido = $1 RETURNING *`,
+    const { rows } = await client.query(
+      `DELETE FROM PEDIDO_MATERIAL WHERE id_pedido = $1 AND estatus = 'PENDIENTE' RETURNING *`,
       [idPedido]
     );
+    if (!rows[0]) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Solo se pueden cancelar solicitudes en estado PENDIENTE' });
+    }
 
+    await client.query('COMMIT');
     publish('material-request.updated', rows[0]);
     res.json({ mensaje: 'Solicitud cancelada correctamente', pedido: rows[0] });
   } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
     return enviarErrorInterno(res, err, 'pedido.remove');
+  } finally {
+    client.release();
   }
 }

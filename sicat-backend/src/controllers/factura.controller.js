@@ -77,11 +77,19 @@ export async function buscar(req, res) {
 // GET /api/facturas/:id/url?tipo=pdf|xml -> Genera URLs firmadas seguras bajo demanda
 export async function getUrlPdf(req, res) {
   const { id } = req.params;
-  const { tipo } = req.query; // 'pdf' o 'xml'
+  if (!esEnteroPositivo(id)) {
+    return res.status(400).json({ error: 'ID de factura inválido' });
+  }
+  const idFactura = Number(id);
+  const tipoSolicitado = String(req.query.tipo || '').trim().toLowerCase();
+  if (tipoSolicitado && tipoSolicitado !== 'pdf' && tipoSolicitado !== 'xml') {
+    return res.status(400).json({ error: 'Tipo de documento inválido. Usa "pdf" o "xml".' });
+  }
+
   try {
     const { rows } = await pool.query(
       'SELECT id_factura, archivo_url, archivo_xml_url, uuid_fiscal FROM FACTURA WHERE id_factura = $1',
-      [id]
+      [idFactura]
     );
 
     if (!rows[0]) {
@@ -113,14 +121,39 @@ export async function getUrlPdf(req, res) {
       }
     }
 
-    // Si pide específicamente XML o PDF
-    const primaryUrl = tipo === 'xml' ? xmlSignedUrl || pdfSignedUrl : pdfSignedUrl || xmlSignedUrl;
+    if (tipoSolicitado === 'xml') {
+      if (!xmlSignedUrl) {
+        return res.status(404).json({ error: 'No hay archivo XML disponible' });
+      }
+      return res.json({
+        url: xmlSignedUrl,
+        pdf_url: pdfSignedUrl,
+        xml_url: xmlSignedUrl,
+        id_factura: idFactura,
+        uuid_fiscal,
+      });
+    }
+
+    if (tipoSolicitado === 'pdf') {
+      if (!pdfSignedUrl) {
+        return res.status(404).json({ error: 'No hay archivo PDF disponible' });
+      }
+      return res.json({
+        url: pdfSignedUrl,
+        pdf_url: pdfSignedUrl,
+        xml_url: xmlSignedUrl,
+        id_factura: idFactura,
+        uuid_fiscal,
+      });
+    }
+
+    const primaryUrl = pdfSignedUrl || xmlSignedUrl;
 
     res.json({
       url: primaryUrl,
       pdf_url: pdfSignedUrl,
       xml_url: xmlSignedUrl,
-      id_factura: id,
+      id_factura: idFactura,
       uuid_fiscal,
     });
   } catch (err) {
@@ -142,6 +175,15 @@ export async function create(req, res) {
     metodo_pago,
     uso_cfdi,
   } = req.body;
+
+  if (!esEnteroPositivo(id_compra)) {
+    return res.status(400).json({ error: 'Debes seleccionar una compra asociada válida', campo: 'id_compra' });
+  }
+  const uuidNormalizado = typeof uuid_fiscal === 'string' ? uuid_fiscal.trim() : '';
+  if (!uuidNormalizado) {
+    return res.status(400).json({ error: 'El UUID fiscal es obligatorio', campo: 'uuid_fiscal' });
+  }
+
   const folioNormalizado = folio != null && String(folio).trim() !== ''
     ? String(folio).trim().slice(0, 50)
     : null;
@@ -162,12 +204,16 @@ export async function create(req, res) {
 
   // El estado se deriva en el servidor: PUE se paga de contado, PPD inicia PENDIENTE
   // (el trigger recalcula el estado conforme se registren pagos).
-  const metodo = metodo_pago || 'PUE';
+  const metodo = String(metodo_pago || 'PUE').trim().toUpperCase();
+  if (metodo !== 'PUE' && metodo !== 'PPD') {
+    return res.status(400).json({ error: 'El método de pago debe ser PUE o PPD', campo: 'metodo_pago' });
+  }
   const estadoFinal = metodo === 'PUE' ? 'PAGADO' : 'PENDIENTE';
 
   let archivo_url = null;
   let archivo_xml_url = null;
   let compressionStats = null;
+  const uploadedPaths = [];
 
   try {
     // Archivos adjuntos en req.files
@@ -179,6 +225,7 @@ export async function create(req, res) {
     if (pdfFile) {
       const uploadPdfResult = await subirPdfFactura(pdfFile.buffer, pdfFile.originalname);
       archivo_url = uploadPdfResult.url;
+      if (archivo_url) uploadedPaths.push(archivo_url);
       compressionStats = {
         originalSize: uploadPdfResult.originalSize,
         compressedSize: uploadPdfResult.compressedSize,
@@ -189,6 +236,7 @@ export async function create(req, res) {
     if (xmlFile) {
       const uploadXmlResult = await subirXmlFactura(xmlFile.buffer, xmlFile.originalname);
       archivo_xml_url = uploadXmlResult.url;
+      if (archivo_xml_url) uploadedPaths.push(archivo_xml_url);
     }
 
     // 3. Insertar registro en la base de datos
@@ -200,15 +248,15 @@ export async function create(req, res) {
       RETURNING *
     `, [
       Number(id_compra),
-      uuid_fiscal,
+      uuidNormalizado,
       folioNormalizado,
-      rfc_emisor ? rfc_emisor.toUpperCase() : null,
-      rfc_receptor ? rfc_receptor.toUpperCase() : null,
+      rfc_emisor ? String(rfc_emisor).trim().toUpperCase() : null,
+      rfc_receptor ? String(rfc_receptor).trim().toUpperCase() : null,
       fecha_emision || new Date(),
       subtotal,
       iva,
       metodo,
-      uso_cfdi || 'G01',
+      (uso_cfdi || 'G01').toString().trim().toUpperCase(),
       archivo_url,
       archivo_xml_url,
       estadoFinal,
@@ -238,6 +286,10 @@ export async function create(req, res) {
       compressionStats,
     });
   } catch (err) {
+    uploadedPaths.forEach((p) => eliminarArchivoFactura(p).catch(() => {}));
+    if (err.code === '23505') {
+      return res.status(409).json({ error: 'Ya existe una factura registrada con ese UUID fiscal' });
+    }
     return enviarErrorInterno(res, err, 'factura.create', 'Error al registrar la factura');
   }
 }
@@ -302,15 +354,34 @@ export async function update(req, res) {
       return res.status(400).json({ error: 'El total de la factura debe ser mayor a cero', campo: 'monto_subtotal' });
     }
 
-    const metodo = (metodo_pago || existing.metodo_pago || 'PUE').toUpperCase();
-    let estadoFinal = 'PAGADO';
-    if (metodo === 'PPD') {
-      const { rows: pagosRows } = await pool.query(
-        'SELECT COALESCE(SUM(monto_pago), 0) AS pagado FROM DETALLES_FACTURA WHERE id_factura = $1',
-        [id]
-      );
-      const totalPagado = Number(pagosRows[0]?.pagado) || 0;
-      if (totalPagado >= total) estadoFinal = 'PAGADO';
+    const metodo = String(metodo_pago || existing.metodo_pago || 'PUE').trim().toUpperCase();
+    if (metodo !== 'PUE' && metodo !== 'PPD') {
+      return res.status(400).json({ error: 'El método de pago debe ser PUE o PPD', campo: 'metodo_pago' });
+    }
+
+    const { rows: pagosRows } = await pool.query(
+      'SELECT COALESCE(SUM(monto_pago), 0) AS pagado, COUNT(*)::int AS num_pagos FROM DETALLES_FACTURA WHERE id_factura = $1',
+      [id]
+    );
+    const totalPagado = Number(pagosRows[0]?.pagado) || 0;
+    const numPagos = Number(pagosRows[0]?.num_pagos) || 0;
+
+    if (metodo === 'PUE' && numPagos > 0) {
+      return res.status(400).json({
+        error: 'No puedes cambiar a PUE una factura que ya tiene complementos de pago registrados',
+        campo: 'metodo_pago',
+      });
+    }
+    if (metodo === 'PPD' && total < totalPagado - 0.005) {
+      return res.status(400).json({
+        error: `El total de la factura no puede ser menor al monto ya abonado ($${totalPagado.toFixed(2)})`,
+        campo: 'monto_subtotal',
+      });
+    }
+
+    let estadoFinal = existing.estado === 'CANCELADO' ? 'CANCELADO' : 'PAGADO';
+    if (existing.estado !== 'CANCELADO' && metodo === 'PPD') {
+      if (totalPagado >= total - 0.005) estadoFinal = 'PAGADO';
       else if (totalPagado > 0) estadoFinal = 'PAGO_PARCIAL';
       else estadoFinal = 'PENDIENTE';
     }
@@ -322,10 +393,12 @@ export async function update(req, res) {
     let archivo_url = existing.archivo_url;
     let archivo_xml_url = existing.archivo_xml_url;
     let compressionStats = null;
+    const newlyUploaded = [];
 
     if (pdfFile) {
       const uploadPdfResult = await subirPdfFactura(pdfFile.buffer, pdfFile.originalname);
       archivo_url = uploadPdfResult.url;
+      if (archivo_url && archivo_url !== existing.archivo_url) newlyUploaded.push(archivo_url);
       compressionStats = {
         originalSize: uploadPdfResult.originalSize,
         compressedSize: uploadPdfResult.compressedSize,
@@ -337,6 +410,7 @@ export async function update(req, res) {
     if (xmlFile) {
       const uploadXmlResult = await subirXmlFactura(xmlFile.buffer, xmlFile.originalname);
       archivo_xml_url = uploadXmlResult.url;
+      if (archivo_xml_url && archivo_xml_url !== existing.archivo_xml_url) newlyUploaded.push(archivo_xml_url);
     } else if (esFlagActivo(req.body.eliminar_xml)) {
       archivo_xml_url = null;
     }
@@ -346,46 +420,57 @@ export async function update(req, res) {
       : (folio != null && String(folio).trim() !== '' ? String(folio).trim().slice(0, 50) : null);
     const rfcEmisorFinal = rfc_emisor === undefined
       ? existing.rfc_emisor
-      : (rfc_emisor ? rfc_emisor.trim().toUpperCase() : null);
+      : (rfc_emisor ? String(rfc_emisor).trim().toUpperCase() : null);
     const rfcReceptorFinal = rfc_receptor === undefined
       ? existing.rfc_receptor
-      : (rfc_receptor ? rfc_receptor.trim().toUpperCase() : null);
+      : (rfc_receptor ? String(rfc_receptor).trim().toUpperCase() : null);
     const fechaEmisionFinal = fecha_emision || existing.fecha_emision;
-    const usoCfdiFinal = (uso_cfdi || existing.uso_cfdi || 'G01').trim().toUpperCase();
+    const usoCfdiFinal = (uso_cfdi || existing.uso_cfdi || 'G01').toString().trim().toUpperCase();
 
-    const { rows } = await pool.query(`
-      UPDATE FACTURA
-      SET id_compra = $1,
-          uuid_fiscal = $2,
-          folio = $3,
-          rfc_emisor = $4,
-          rfc_receptor = $5,
-          fecha_emision = $6,
-          monto_subtotal = $7,
-          monto_iva = $8,
-          metodo_pago = $9,
-          uso_cfdi = $10,
-          archivo_url = $11,
-          archivo_xml_url = $12,
-          estado = $13
-      WHERE id_factura = $14
-      RETURNING *
-    `, [
-      compraFinal,
-      uuidFinal,
-      folioFinal,
-      rfcEmisorFinal,
-      rfcReceptorFinal,
-      fechaEmisionFinal,
-      subtotal,
-      iva,
-      metodo,
-      usoCfdiFinal,
-      archivo_url,
-      archivo_xml_url,
-      estadoFinal,
-      id,
-    ]);
+    let rows;
+    try {
+      const result = await pool.query(`
+        UPDATE FACTURA
+        SET id_compra = $1,
+            uuid_fiscal = $2,
+            folio = $3,
+            rfc_emisor = $4,
+            rfc_receptor = $5,
+            fecha_emision = $6,
+            monto_subtotal = $7,
+            monto_iva = $8,
+            metodo_pago = $9,
+            uso_cfdi = $10,
+            archivo_url = $11,
+            archivo_xml_url = $12,
+            estado = $13
+        WHERE id_factura = $14
+        RETURNING *
+      `, [
+        compraFinal,
+        uuidFinal,
+        folioFinal,
+        rfcEmisorFinal,
+        rfcReceptorFinal,
+        fechaEmisionFinal,
+        subtotal,
+        iva,
+        metodo,
+        usoCfdiFinal,
+        archivo_url,
+        archivo_xml_url,
+        estadoFinal,
+        id,
+      ]);
+      rows = result.rows;
+    } catch (dbErr) {
+      newlyUploaded.forEach((p) => eliminarArchivoFactura(p).catch(() => {}));
+      throw dbErr;
+    }
+
+    if (metodo === 'PPD' && numPagos > 0) {
+      await recalcularCadenaPagosPpd(id);
+    }
 
     if (existing.archivo_url && existing.archivo_url !== archivo_url) {
       eliminarArchivoFactura(existing.archivo_url).catch((err) =>
@@ -398,17 +483,10 @@ export async function update(req, res) {
       );
     }
 
-    const { rows: enriched } = await pool.query(`
-      SELECT f.*, c.fecha_compra, e.nombre AS empresa, p.nombre AS proveedor, f.estado
-      FROM FACTURA f
-      JOIN COMPRA    c ON f.id_compra    = c.id_compra
-      JOIN EMPRESA   e ON c.id_empresa   = e.id_empresa
-      JOIN PROVEEDOR p ON c.id_proveedor = p.id_proveedor
-      WHERE f.id_factura = $1
-    `, [id]);
+    const enriched = await obtenerFacturaEnriquecida(id);
 
     res.json({
-      ...(enriched[0] || rows[0]),
+      ...(enriched || rows[0]),
       total,
       ...(compressionStats ? { compressionStats } : {}),
     });
@@ -423,27 +501,36 @@ export async function update(req, res) {
 // DELETE /api/facturas/:id
 export async function eliminar(req, res) {
   const { id } = req.params;
+  if (!esEnteroPositivo(id)) {
+    return res.status(400).json({ error: 'ID de factura inválido' });
+  }
+  const idFactura = Number(id);
+  const client = await pool.connect();
   try {
+    await client.query('BEGIN');
+
     // 1. Obtener los archivos asociados antes de eliminar
-    const { rows } = await pool.query(
-      'SELECT id_factura, archivo_url, archivo_xml_url FROM FACTURA WHERE id_factura = $1',
-      [id]
+    const { rows } = await client.query(
+      'SELECT id_factura, archivo_url, archivo_xml_url FROM FACTURA WHERE id_factura = $1 FOR UPDATE',
+      [idFactura]
     );
 
     if (rows.length === 0) {
+      await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Factura no encontrada' });
     }
 
     const { archivo_url, archivo_xml_url } = rows[0];
 
-    const { rows: complementos } = await pool.query(
+    const { rows: complementos } = await client.query(
       'SELECT url_pdf, url_xml FROM DETALLES_FACTURA WHERE id_factura = $1',
-      [id]
+      [idFactura]
     );
 
-    // 2. Eliminar de la base de datos
-    await pool.query('DELETE FROM DETALLES_FACTURA WHERE id_factura = $1', [id]);
-    await pool.query('DELETE FROM FACTURA WHERE id_factura = $1', [id]);
+    // 2. Eliminar de la base de datos de forma atómica
+    await client.query('DELETE FROM DETALLES_FACTURA WHERE id_factura = $1', [idFactura]);
+    await client.query('DELETE FROM FACTURA WHERE id_factura = $1', [idFactura]);
+    await client.query('COMMIT');
 
     // 3. Eliminar archivos de Supabase Storage en segundo plano
     if (archivo_url) {
@@ -466,9 +553,12 @@ export async function eliminar(req, res) {
       });
     });
 
-    res.json({ message: 'Factura y archivos adjuntos eliminados correctamente', id_factura: id });
+    res.json({ message: 'Factura y archivos adjuntos eliminados correctamente', id_factura: idFactura });
   } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
     return enviarErrorInterno(res, err, 'factura.eliminar', 'Error al eliminar la factura');
+  } finally {
+    client.release();
   }
 }
 
@@ -492,6 +582,10 @@ export async function getComplementos(req, res) {
 
 // GET /api/facturas/:id/complementos
 export async function getComplementosByFactura(req, res) {
+  if (!esEnteroPositivo(req.params.id)) {
+    return res.status(400).json({ error: 'ID de factura inválido' });
+  }
+  const idFactura = Number(req.params.id);
   try {
     const { rows } = await pool.query(
       `SELECT d.*, f.uuid_fiscal, f.metodo_pago
@@ -499,7 +593,7 @@ export async function getComplementosByFactura(req, res) {
        JOIN FACTURA f ON f.id_factura = d.id_factura
        WHERE d.id_factura = $1
        ORDER BY d.fecha_pago DESC, d.id_detalle_factura DESC`,
-      [req.params.id]
+      [idFactura]
     );
     res.json(rows);
   } catch (err) {
@@ -509,7 +603,7 @@ export async function getComplementosByFactura(req, res) {
 
 async function validarFacturaPpd(idFactura) {
   const { rows } = await pool.query(
-    'SELECT id_factura, metodo_pago FROM FACTURA WHERE id_factura = $1',
+    'SELECT id_factura, metodo_pago, estado FROM FACTURA WHERE id_factura = $1',
     [idFactura]
   );
   if (!rows[0]) {
@@ -519,6 +613,11 @@ async function validarFacturaPpd(idFactura) {
   }
   if (rows[0].metodo_pago !== 'PPD') {
     const error = new Error('Solo se pueden registrar complementos para facturas con método PPD');
+    error.status = 400;
+    throw error;
+  }
+  if (rows[0].estado === 'CANCELADO') {
+    const error = new Error('No se pueden registrar o modificar complementos en una factura cancelada');
     error.status = 400;
     throw error;
   }
@@ -558,6 +657,9 @@ export async function getEstadoCuentaPpd(req, res) {
 // GET /api/facturas/:id/complementos/siguiente
 // Datos precargados para registrar el siguiente pago de una factura PPD.
 export async function getSiguientePago(req, res) {
+  if (!esEnteroPositivo(req.params.id)) {
+    return res.status(400).json({ error: 'ID de factura inválido' });
+  }
   try {
     const idFactura = Number(req.params.id);
     await validarFacturaPpd(idFactura);
@@ -623,17 +725,59 @@ function obtenerArchivosComplemento(req) {
 
 async function subirArchivosComplemento(req, complemento = {}) {
   const { pdfFile, xmlFile } = obtenerArchivosComplemento(req);
-  const result = { url_pdf: complemento.url_pdf || null, url_xml: complemento.url_xml || null };
+  const result = {
+    url_pdf: complemento.url_pdf || null,
+    url_xml: complemento.url_xml || null,
+    newlyUploaded: [],
+  };
 
   if (pdfFile) {
     const uploaded = await subirPdfFactura(pdfFile.buffer, pdfFile.originalname);
     result.url_pdf = uploaded.url;
+    if (uploaded.url && uploaded.url !== complemento.url_pdf) result.newlyUploaded.push(uploaded.url);
   }
   if (xmlFile) {
     const uploaded = await subirXmlFactura(xmlFile.buffer, xmlFile.originalname);
     result.url_xml = uploaded.url;
+    if (uploaded.url && uploaded.url !== complemento.url_xml) result.newlyUploaded.push(uploaded.url);
   }
   return result;
+}
+
+export async function recalcularCadenaPagosPpd(idFactura, db = pool) {
+  const { rows: factRows } = await db.query(
+    'SELECT COALESCE(monto_subtotal, 0) + COALESCE(monto_iva, 0) AS total FROM FACTURA WHERE id_factura = $1',
+    [idFactura]
+  );
+  if (!factRows[0]) return [];
+
+  const total = Number(factRows[0].total) || 0;
+  const { rows: detalles } = await db.query(
+    `SELECT *
+     FROM DETALLES_FACTURA
+     WHERE id_factura = $1
+     ORDER BY COALESCE(num_pago, 2147483647) ASC, fecha_pago ASC, id_detalle_factura ASC`,
+    [idFactura]
+  );
+
+  let saldoRestante = total;
+  const actualizados = [];
+  for (const row of detalles) {
+    const monto = Number(row.monto_pago) || 0;
+    const saldoAnterior = Number(saldoRestante.toFixed(2));
+    const faltaPagar = Number(Math.max(saldoAnterior - monto, 0).toFixed(2));
+    saldoRestante = faltaPagar;
+
+    const { rows: updated } = await db.query(
+      `UPDATE DETALLES_FACTURA
+       SET saldo_anterior = $1, falta_pagar = $2
+       WHERE id_detalle_factura = $3
+       RETURNING *`,
+      [saldoAnterior, faltaPagar, row.id_detalle_factura]
+    );
+    actualizados.push(updated[0] || { ...row, saldo_anterior: saldoAnterior, falta_pagar: faltaPagar });
+  }
+  return actualizados;
 }
 
 function errorCampo(campo, mensaje, status = 400) {
@@ -702,6 +846,10 @@ export async function obtenerResumenFacturaPpd(idFactura) {
 
 // POST /api/facturas/:id/complementos
 export async function createComplementoPago(req, res) {
+  if (!esEnteroPositivo(req.params.id)) {
+    return res.status(400).json({ error: 'ID de factura inválido' });
+  }
+  let newlyUploaded = [];
   try {
     const idFactura = Number(req.params.id);
     await validarFacturaPpd(idFactura);
@@ -730,6 +878,8 @@ export async function createComplementoPago(req, res) {
     const faltaPagar = saldoAnterior == null ? null : Math.max(saldoAnterior - monto, 0);
 
     const files = await subirArchivosComplemento(req);
+    newlyUploaded = files.newlyUploaded || [];
+
     const { rows } = await pool.query(`
       INSERT INTO DETALLES_FACTURA
         (id_factura, num_pago, codigo_pago, fecha_pago, saldo_anterior, monto_pago, forma_pago, falta_pagar, url_pdf, url_xml)
@@ -748,9 +898,13 @@ export async function createComplementoPago(req, res) {
       files.url_xml,
     ]);
 
+    const recalculados = await recalcularCadenaPagosPpd(idFactura);
+    const registroActualizado =
+      recalculados.find((r) => Number(r.id_detalle_factura) === Number(rows[0].id_detalle_factura)) || rows[0];
     const factura = await obtenerResumenFacturaPpd(idFactura);
-    res.status(201).json({ ...rows[0], factura });
+    res.status(201).json({ ...registroActualizado, factura });
   } catch (err) {
+    newlyUploaded.forEach((p) => eliminarArchivoFactura(p).catch(() => {}));
     if (err.code === '23505') {
       return res.status(409).json({ error: 'Ya existe ese número de pago para la factura', campo: 'num_pago' });
     }
@@ -760,7 +914,11 @@ export async function createComplementoPago(req, res) {
 
 // PUT /api/facturas/complementos/:id
 export async function updateComplementoPago(req, res) {
+  if (!esEnteroPositivo(req.params.id)) {
+    return res.status(400).json({ error: 'ID de complemento inválido' });
+  }
   const id = Number(req.params.id);
+  let newlyUploaded = [];
   try {
     const { rows: currentRows } = await pool.query(
       'SELECT * FROM DETALLES_FACTURA WHERE id_detalle_factura = $1',
@@ -793,6 +951,7 @@ export async function updateComplementoPago(req, res) {
     const faltaPagar = saldoAnterior == null ? null : Math.max(saldoAnterior - monto, 0);
 
     const uploaded = await subirArchivosComplemento(req, currentRows[0]);
+    newlyUploaded = uploaded.newlyUploaded || [];
     const { pdfFile, xmlFile } = obtenerArchivosComplemento(req);
     if (!pdfFile && esFlagActivo(req.body.eliminar_pdf)) {
       uploaded.url_pdf = null;
@@ -820,13 +979,22 @@ export async function updateComplementoPago(req, res) {
       id,
     ]);
 
+    const recalculados = await recalcularCadenaPagosPpd(idFactura);
+    const registroActualizado =
+      recalculados.find((r) => Number(r.id_detalle_factura) === id) || rows[0];
+
     [currentRows[0].url_pdf, currentRows[0].url_xml].filter((oldPath) => oldPath &&
       oldPath !== uploaded.url_pdf && oldPath !== uploaded.url_xml
-    ).forEach((oldPath) => eliminarArchivoFactura(oldPath));
+    ).forEach((oldPath) =>
+      eliminarArchivoFactura(oldPath).catch((e) =>
+        console.warn('Error eliminando archivo anterior del complemento en Supabase:', e.message)
+      )
+    );
 
     const factura = await obtenerResumenFacturaPpd(idFactura);
-    res.json({ ...rows[0], factura });
+    res.json({ ...registroActualizado, factura });
   } catch (err) {
+    newlyUploaded.forEach((p) => eliminarArchivoFactura(p).catch(() => {}));
     if (err.code === '23505') {
       return res.status(409).json({ error: 'Ya existe ese número de pago para la factura', campo: 'num_pago' });
     }
@@ -836,16 +1004,35 @@ export async function updateComplementoPago(req, res) {
 
 // GET /api/facturas/complementos/:id/url?tipo=pdf|xml
 export async function getUrlComplemento(req, res) {
+  if (!esEnteroPositivo(req.params.id)) {
+    return res.status(400).json({ error: 'ID de complemento inválido' });
+  }
+  const id = Number(req.params.id);
+  const tipoSolicitado = String(req.query.tipo || '').trim().toLowerCase();
+  if (tipoSolicitado && tipoSolicitado !== 'pdf' && tipoSolicitado !== 'xml') {
+    return res.status(400).json({ error: 'Tipo de documento inválido. Usa "pdf" o "xml".' });
+  }
+
   try {
     const { rows } = await pool.query(
       'SELECT * FROM DETALLES_FACTURA WHERE id_detalle_factura = $1',
-      [req.params.id]
+      [id]
     );
     if (!rows[0]) return res.status(404).json({ error: 'Complemento de pago no encontrado' });
     const pdfUrl = rows[0].url_pdf ? await obtenerUrlFirmada(rows[0].url_pdf, 3600) : null;
     const xmlUrl = rows[0].url_xml ? await obtenerUrlFirmada(rows[0].url_xml, 3600, { download: true }) : null;
+
+    if (tipoSolicitado === 'xml') {
+      if (!xmlUrl) return res.status(404).json({ error: 'No hay archivo XML disponible' });
+      return res.json({ url: xmlUrl, pdf_url: pdfUrl, xml_url: xmlUrl });
+    }
+    if (tipoSolicitado === 'pdf') {
+      if (!pdfUrl) return res.status(404).json({ error: 'No hay archivo PDF disponible' });
+      return res.json({ url: pdfUrl, pdf_url: pdfUrl, xml_url: xmlUrl });
+    }
+
     res.json({
-      url: req.query.tipo === 'xml' ? xmlUrl || pdfUrl : pdfUrl || xmlUrl,
+      url: pdfUrl || xmlUrl,
       pdf_url: pdfUrl,
       xml_url: xmlUrl,
     });
@@ -856,13 +1043,24 @@ export async function getUrlComplemento(req, res) {
 
 // DELETE /api/facturas/complementos/:id
 export async function deleteComplementoPago(req, res) {
+  if (!esEnteroPositivo(req.params.id)) {
+    return res.status(400).json({ error: 'ID de complemento inválido' });
+  }
+  const id = Number(req.params.id);
   try {
     const { rows } = await pool.query(
-      'DELETE FROM DETALLES_FACTURA WHERE id_detalle_factura = $1 RETURNING url_pdf, url_xml',
-      [req.params.id]
+      'DELETE FROM DETALLES_FACTURA WHERE id_detalle_factura = $1 RETURNING id_factura, url_pdf, url_xml',
+      [id]
     );
     if (!rows[0]) return res.status(404).json({ error: 'Complemento de pago no encontrado' });
-    [rows[0].url_pdf, rows[0].url_xml].filter(Boolean).forEach((path) => eliminarArchivoFactura(path));
+
+    await recalcularCadenaPagosPpd(rows[0].id_factura);
+
+    [rows[0].url_pdf, rows[0].url_xml].filter(Boolean).forEach((path) =>
+      eliminarArchivoFactura(path).catch((e) =>
+        console.warn('Error eliminando archivo de complemento en Supabase:', e.message)
+      )
+    );
     res.json({ message: 'Complemento de pago eliminado correctamente' });
   } catch (err) {
     return enviarErrorInterno(res, err, 'factura.deleteComplementoPago', 'Error al eliminar el complemento de pago');
@@ -895,11 +1093,19 @@ function extraerArchivoPorTipo(req, tipo) {
 
 async function obtenerFacturaEnriquecida(idFactura) {
   const { rows } = await pool.query(`
-    SELECT f.*, c.fecha_compra, e.nombre AS empresa, p.nombre AS proveedor, f.estado
+    SELECT f.*, c.fecha_compra, e.nombre AS empresa, p.nombre AS proveedor, f.estado,
+           prod.productos
     FROM FACTURA f
     JOIN COMPRA    c ON f.id_compra    = c.id_compra
     JOIN EMPRESA   e ON c.id_empresa   = e.id_empresa
     JOIN PROVEEDOR p ON c.id_proveedor = p.id_proveedor
+    LEFT JOIN (
+      SELECT dc.id_compra,
+             STRING_AGG(DISTINCT CONCAT_WS(' ', pr.nombre, pr.marca, pr.modelo), ', ' ORDER BY CONCAT_WS(' ', pr.nombre, pr.marca, pr.modelo)) AS productos
+      FROM DETALLE_COMPRA dc
+      JOIN PRODUCTO pr ON pr.id_producto = dc.id_producto
+      GROUP BY dc.id_compra
+    ) prod ON prod.id_compra = f.id_compra
     WHERE f.id_factura = $1
   `, [idFactura]);
   return rows[0] || null;
