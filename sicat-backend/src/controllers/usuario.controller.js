@@ -33,6 +33,9 @@ export async function getAll(req, res) {
 }
 
 export async function getById(req, res) {
+    if (!esEnteroPositivo(req.params.id)) {
+        return res.status(400).json({ error: 'ID de usuario inválido' });
+    }
     try {
         const { rows } = await pool.query(`
             SELECT 
@@ -49,7 +52,7 @@ export async function getById(req, res) {
             LEFT JOIN DEPARTAMENTO d ON u.id_departamento = d.id_departamento
             LEFT JOIN EMPRESA e ON d.id_empresa = e.id_empresa
             WHERE u.id_usuario = $1
-        `, [req.params.id]);
+        `, [Number(req.params.id)]);
 
         if (!rows[0]) {
             return res.status(404).json({ error: 'Usuario no encontrado' });
@@ -61,18 +64,22 @@ export async function getById(req, res) {
 }
 
 export async function create(req, res) {
-    const { nombre, correo, contrasena, rol, id_departamento, estatus_empleado } = req.body;
+    const { nombre, correo, contrasena, rol, id_departamento, estatus_empleado } = req.body || {};
 
-    if (!nombre || !correo || !contrasena) {
+    if (typeof nombre !== 'string' || !nombre.trim() || typeof correo !== 'string' || !correo.trim() || typeof contrasena !== 'string') {
         return res.status(400).json({ error: 'Nombre, correo y contraseña son obligatorios' });
     }
 
-    if (String(contrasena).length < MIN_PASSWORD_LEN) {
+    if (contrasena.trim().length < MIN_PASSWORD_LEN) {
         return res.status(400).json({ error: `La contraseña debe tener al menos ${MIN_PASSWORD_LEN} caracteres` });
     }
 
     if (rol !== undefined && rol !== null && rol !== '' && !ROLES_VALIDOS.includes(rol)) {
         return res.status(400).json({ error: 'Rol inválido. Debe ser admin, gerente o usuario.' });
+    }
+
+    if (id_departamento !== undefined && id_departamento !== null && String(id_departamento).trim() !== '' && !esEnteroPositivo(id_departamento)) {
+        return res.status(400).json({ error: 'ID de departamento inválido' });
     }
 
     if (estatus_empleado !== undefined && !ESTATUS_VALIDOS.includes(estatus_empleado)) {
@@ -93,7 +100,7 @@ export async function create(req, res) {
             correo.trim().toLowerCase(),
             hash,
             rol || 'usuario',
-            id_departamento ? Number(id_departamento) : null,
+            id_departamento !== undefined && id_departamento !== null && String(id_departamento).trim() !== '' ? Number(id_departamento) : null,
             estatusFinal
         ]);
 
@@ -126,13 +133,13 @@ export async function create(req, res) {
 
 export async function update(req, res) {
     const { id } = req.params;
-    const { nombre, correo, contrasena, rol, id_departamento, estatus_empleado } = req.body;
+    const { nombre, correo, contrasena, rol, id_departamento, estatus_empleado } = req.body || {};
 
     if (!esEnteroPositivo(id)) {
         return res.status(400).json({ error: 'ID de usuario inválido' });
     }
 
-    if (!nombre || !correo) {
+    if (typeof nombre !== 'string' || !nombre.trim() || typeof correo !== 'string' || !correo.trim()) {
         return res.status(400).json({ error: 'Nombre y correo son requeridos' });
     }
 
@@ -140,7 +147,12 @@ export async function update(req, res) {
         return res.status(400).json({ error: 'Rol inválido. Debe ser admin, gerente o usuario.' });
     }
 
-    if (contrasena && contrasena.trim() !== '' && String(contrasena).length < MIN_PASSWORD_LEN) {
+    if (id_departamento !== undefined && id_departamento !== null && String(id_departamento).trim() !== '' && !esEnteroPositivo(id_departamento)) {
+        return res.status(400).json({ error: 'ID de departamento inválido' });
+    }
+
+    const tieneContrasena = contrasena !== undefined && contrasena !== null && String(contrasena).trim() !== '';
+    if (tieneContrasena && (typeof contrasena !== 'string' || contrasena.trim().length < MIN_PASSWORD_LEN)) {
         return res.status(400).json({ error: `La contraseña debe tener al menos ${MIN_PASSWORD_LEN} caracteres` });
     }
 
@@ -151,18 +163,26 @@ export async function update(req, res) {
     try {
         const { rows: prevRows } = await pool.query(
             `SELECT rol, estatus_empleado FROM USUARIOS WHERE id_usuario = $1`,
-            [id]
+            [Number(id)]
         );
         const previo = prevRows[0];
         if (!previo) {
             return res.status(404).json({ error: 'Usuario no encontrado' });
         }
 
+        const nuevoRol = (rol !== undefined && rol !== null && rol !== '') ? rol : previo.rol;
+        const esMismoUsuario = Number(req.usuario?.id_usuario) === Number(id);
+        if (esMismoUsuario && nuevoRol !== previo.rol) {
+            return res.status(400).json({ error: 'No puedes cambiar tu propio rol' });
+        }
+        if (esMismoUsuario && estatus_empleado !== undefined && estatus_empleado !== null && estatus_empleado !== 'activo') {
+            return res.status(400).json({ error: 'No puedes desactivar o suspender tu propia cuenta' });
+        }
+
         // Construimos el SET dinámicamente para no romper con/sin contraseña y con/sin estatus
         const campos = [];
         const params = [];
-        const nuevoRol = rol || 'usuario';
-        const cambioContrasena = Boolean(contrasena && contrasena.trim() !== '');
+        const cambioContrasena = tieneContrasena;
 
         campos.push(`nombre = $${params.length + 1}`);
         params.push(nombre.trim());
@@ -174,7 +194,11 @@ export async function update(req, res) {
         params.push(nuevoRol);
 
         campos.push(`id_departamento = $${params.length + 1}`);
-        params.push(id_departamento ? Number(id_departamento) : null);
+        params.push(
+            id_departamento !== undefined && id_departamento !== null && String(id_departamento).trim() !== ''
+                ? Number(id_departamento)
+                : null
+        );
 
         if (cambioContrasena) {
             const hash = await bcrypt.hash(contrasena, 10);
