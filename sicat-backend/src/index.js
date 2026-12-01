@@ -70,6 +70,7 @@ app.use(
       return cb(corsErr);
     },
     credentials: true,
+    exposedHeaders: ['Content-Disposition'],
   })
 );
 app.use(express.json({ limit: '1mb' }));
