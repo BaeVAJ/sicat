@@ -1,6 +1,6 @@
 import pool from '../db/pool.js';
 import { publish } from '../services/eventBus.js';
-import { enviarErrorInterno } from '../utils/errorHandler.js';
+import { enviarErrorInterno, esEnteroPositivo } from '../utils/errorHandler.js';
 
 // Helper: Verifica si el usuario pertenece al departamento de Sistemas
 async function esUsuarioSistemas(id_usuario) {
@@ -54,11 +54,11 @@ export async function getAll(req, res) {
 // A menos que sea administrador, el departamento se asigna automáticamente al de la cuenta creadora.
 // Si es administrador, puede crear tickets para otros departamentos.
 export async function create(req, res) {
-  const { id_departamento, id_usuario, descripcion, urgente, fecha_limite } = req.body;
+  const { id_departamento, id_usuario, descripcion, urgente, fecha_limite } = req.body || {};
   const rol = req.usuario?.rol;
   const esUrgente = Boolean(urgente);
 
-  if (!descripcion || descripcion.trim().length < 10) {
+  if (typeof descripcion !== 'string' || descripcion.trim().length < 10) {
     return res.status(400).json({ error: 'La descripción debe tener al menos 10 caracteres' });
   }
   if (!fecha_limite || !/^\d{4}-\d{2}-\d{2}$/.test(fecha_limite)) {
@@ -71,27 +71,37 @@ export async function create(req, res) {
     return res.status(400).json({ error: 'La fecha límite no puede ser anterior al día actual' });
   }
 
-  try {
-    let depAsignado = null;
+  let usuarioObjetivoId;
+  if (rol === 'admin' && id_usuario !== undefined && id_usuario !== null && String(id_usuario).trim() !== '') {
+    if (!esEnteroPositivo(id_usuario)) {
+      return res.status(400).json({ error: 'ID de usuario inválido' });
+    }
+    usuarioObjetivoId = Number(id_usuario);
+  } else {
+    usuarioObjetivoId = Number(req.usuario?.id_usuario);
+  }
 
-    if (rol === 'admin') {
-      // El administrador puede elegir cualquier departamento, o usar el suyo por defecto
-      if (id_departamento) {
-        depAsignado = Number(id_departamento);
-      } else {
-        const { rows: uRows } = await pool.query(
-          `SELECT id_departamento FROM USUARIOS WHERE id_usuario = $1`,
-          [id_usuario]
-        );
-        depAsignado = uRows[0]?.id_departamento || null;
+  if (!esEnteroPositivo(usuarioObjetivoId)) {
+    return res.status(400).json({ error: 'Usuario solicitante inválido' });
+  }
+
+  try {
+    const { rows: uRows } = await pool.query(
+      `SELECT id_usuario, id_departamento FROM USUARIOS WHERE id_usuario = $1`,
+      [usuarioObjetivoId]
+    );
+    if (!uRows[0]) {
+      return res.status(404).json({ error: 'Usuario solicitante no encontrado' });
+    }
+
+    let depAsignado = null;
+    if (rol === 'admin' && id_departamento !== undefined && id_departamento !== null && String(id_departamento).trim() !== '') {
+      if (!esEnteroPositivo(id_departamento)) {
+        return res.status(400).json({ error: 'ID de departamento inválido' });
       }
+      depAsignado = Number(id_departamento);
     } else {
-      // NO es administrador: se fuerza automáticamente el departamento de la cuenta
-      const { rows: uRows } = await pool.query(
-        `SELECT id_departamento FROM USUARIOS WHERE id_usuario = $1`,
-        [id_usuario]
-      );
-      depAsignado = uRows[0]?.id_departamento || null;
+      depAsignado = uRows[0].id_departamento || null;
     }
 
     if (!depAsignado) {
@@ -105,7 +115,7 @@ export async function create(req, res) {
     const { rows } = await pool.query(`
       INSERT INTO TICKETS (id_departamento, descripcion, id_usuario, urgente, fecha_limite)
       VALUES ($1, $2, $3, $4, $5) RETURNING *
-    `, [depAsignado, descripcion.trim(), id_usuario, esUrgente, fecha_limite]);
+    `, [depAsignado, descripcion.trim(), usuarioObjetivoId, esUrgente, fecha_limite]);
 
     publish('ticket.created', rows[0]);
     res.status(201).json(rows[0]);
@@ -114,6 +124,10 @@ export async function create(req, res) {
 
 
 export async function actualizarEstado(req, res) {
+  if (!esEnteroPositivo(req.params.id)) {
+    return res.status(400).json({ error: 'ID de ticket inválido' });
+  }
+  const idTicket = Number(req.params.id);
   const rol = req.usuario?.rol;
   const id_usuario = req.usuario?.id_usuario;
 
@@ -129,7 +143,7 @@ export async function actualizarEstado(req, res) {
   }
 
   const ESTADOS_VALIDOS = ['PENDIENTE', 'EN_PROCESO', 'SOLUCIONADO'];
-  const { estado, fecha_solucion } = req.body;
+  const { estado, fecha_solucion } = req.body || {};
 
   if (typeof estado !== 'string' || !ESTADOS_VALIDOS.includes(estado)) {
     return res.status(400).json({
@@ -145,11 +159,18 @@ export async function actualizarEstado(req, res) {
   }
 
   try {
-    const { rows } = await pool.query(`
-      UPDATE TICKETS
-      SET estado = $1, fecha_solucion = COALESCE($2, fecha_solucion)
-      WHERE id_ticket = $3 RETURNING *
-    `, [estado, fecha_solucion || null, req.params.id]);
+    const { rows } = estado === 'SOLUCIONADO'
+      ? await pool.query(`
+          UPDATE TICKETS
+          SET estado = $1, fecha_solucion = COALESCE($2::date, CURRENT_DATE)
+          WHERE id_ticket = $3 RETURNING *
+        `, [estado, fecha_solucion || null, idTicket])
+      : await pool.query(`
+          UPDATE TICKETS
+          SET estado = $1, fecha_solucion = NULL
+          WHERE id_ticket = $2 RETURNING *
+        `, [estado, idTicket]);
+
     if (!rows[0]) return res.status(404).json({ error: 'Ticket no encontrado' });
     publish('ticket.updated', rows[0]);
     res.json(rows[0]);
