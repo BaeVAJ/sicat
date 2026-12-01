@@ -20,7 +20,7 @@ import backupRoutes from './routes/backup.routes.js';
 import { verificarToken } from './middlewares/auth.middleware.js';
 import { csrfProtection } from './middlewares/csrf.middleware.js';
 import { apiRateLimiter } from './middlewares/rateLimit.middleware.js';
-import { stream as eventStream } from './controllers/events.controller.js';
+import { stream as eventStream, cerrarTodosLosStreams } from './controllers/events.controller.js';
 import { iniciarLimpiezaPeriodicaSesiones } from './services/session.service.js';
 import { enviarErrorInterno } from './utils/errorHandler.js';
 import { isDevelopment, isOriginAllowed } from './utils/origins.js';
@@ -119,6 +119,25 @@ app.use((err, _req, res, _next) => {
 
 iniciarLimpiezaPeriodicaSesiones();
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`SICAT backend corriendo en http://localhost:${PORT}`);
 });
+
+server.keepAliveTimeout = 65000;
+server.headersTimeout = 66000;
+
+let cerrandoServidor = false;
+function apagarServidor() {
+  if (cerrandoServidor) return;
+  cerrandoServidor = true;
+  cerrarTodosLosStreams();
+  server.close(() => {
+    process.exit(0);
+  });
+  setTimeout(() => {
+    process.exit(0);
+  }, 3000).unref();
+}
+
+process.on('SIGINT', apagarServidor);
+process.on('SIGTERM', apagarServidor);
