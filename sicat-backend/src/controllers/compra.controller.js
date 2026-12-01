@@ -1,4 +1,5 @@
 import pool from '../db/pool.js';
+import { publish } from '../services/eventBus.js';
 import { enviarErrorInterno, esEnteroPositivo, esEnteroNoNegativo } from '../utils/errorHandler.js';
 
 const MAX_SMALLINT = 32767;
@@ -27,10 +28,17 @@ function validarYNormalizarCompra(body) {
   }
 
   const detalleNormalizado = [];
+  const productosVistos = new Set();
   for (const item of detalle) {
     if (!item || !esEnteroPositivo(item.id_producto)) {
       return { error: 'Cada línea debe incluir un producto válido' };
     }
+    const idProductoNum = Number(item.id_producto);
+    if (productosVistos.has(idProductoNum)) {
+      return { error: 'No puedes repetir el mismo producto en una misma compra; agrupa la cantidad en una sola línea.' };
+    }
+    productosVistos.add(idProductoNum);
+
     if (!esEnteroPositivo(item.cantidad)) {
       return { error: 'La cantidad debe ser un entero positivo' };
     }
@@ -51,7 +59,7 @@ function validarYNormalizarCompra(body) {
       return { error: 'El departamento de cada línea debe ser válido' };
     }
 
-    let recibidosNum = null;
+    let recibidosNum = 0;
     if (item.recibidos !== undefined && item.recibidos !== null && item.recibidos !== '') {
       if (!esEnteroNoNegativo(item.recibidos)) {
         return { error: 'La cantidad recibida debe ser un entero mayor o igual a 0' };
@@ -66,7 +74,7 @@ function validarYNormalizarCompra(body) {
     }
 
     detalleNormalizado.push({
-      id_producto: Number(item.id_producto),
+      id_producto: idProductoNum,
       cantidad: cantidadNum,
       precio_unitario: precio,
       id_departamento: item.id_departamento != null ? Number(item.id_departamento) : null,
@@ -254,39 +262,48 @@ export async function create(req, res) {
       [id_proveedor, id_empresa, fecha_compra || new Date(), total.toFixed(2)]
     );
 
+    let huboMovimientoInventario = false;
     for (const d of detalleNormalizado) {
       await client.query(
         `INSERT INTO DETALLE_COMPRA (id_compra, id_producto, cantidad, precio_unitario, id_departamento, recibidos)
          VALUES ($1, $2, $3, $4, $5, $6)`,
         [compra.id_compra, d.id_producto, d.cantidad, d.precio_unitario, d.id_departamento, d.recibidos]
       );
-      // Verificar si ya existe en inventario para ese producto y departamento
-      const { rows: invExistente } = await client.query(
-        `SELECT id_inventario, cantidad_disponible 
-         FROM INVENTARIO 
-         WHERE id_producto = $1 AND (
-           (id_departamento = $2) OR ($2::int IS NULL AND id_departamento IS NULL)
-         )`,
-        [d.id_producto, d.id_departamento]
-      );
 
-      if (invExistente.length > 0) {
-        await client.query(
-          `UPDATE INVENTARIO 
-           SET cantidad_disponible = cantidad_disponible + $1 
-           WHERE id_inventario = $2`,
-          [d.cantidad, invExistente[0].id_inventario]
+      if (d.recibidos > 0) {
+        huboMovimientoInventario = true;
+        // Verificar si ya existe en inventario para ese producto y departamento
+        const { rows: invExistente } = await client.query(
+          `SELECT id_inventario, cantidad_disponible 
+           FROM INVENTARIO 
+           WHERE id_producto = $1 AND (
+             (id_departamento = $2) OR ($2::int IS NULL AND id_departamento IS NULL)
+           )
+           FOR UPDATE`,
+          [d.id_producto, d.id_departamento]
         );
-      } else {
-        await client.query(
-          `INSERT INTO INVENTARIO (id_producto, id_departamento, cantidad_disponible, cantidad_minima)
-           VALUES ($1, $2, $3, 1)`,
-          [d.id_producto, d.id_departamento, d.cantidad]
-        );
+
+        if (invExistente.length > 0) {
+          await client.query(
+            `UPDATE INVENTARIO 
+             SET cantidad_disponible = cantidad_disponible + $1 
+             WHERE id_inventario = $2`,
+            [d.recibidos, invExistente[0].id_inventario]
+          );
+        } else {
+          await client.query(
+            `INSERT INTO INVENTARIO (id_producto, id_departamento, cantidad_disponible, cantidad_minima)
+             VALUES ($1, $2, $3, 1)`,
+            [d.id_producto, d.id_departamento, d.recibidos]
+          );
+        }
       }
     }
 
     await client.query('COMMIT');
+    if (huboMovimientoInventario) {
+      publish('inventory.updated', { id_compra: compra.id_compra });
+    }
     res.status(201).json({ ...compra, detalle: detalleNormalizado });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
@@ -321,16 +338,16 @@ export async function update(req, res) {
     }
 
     const { rows: detalleAnterior } = await client.query(
-      `SELECT id_producto, id_departamento, cantidad FROM DETALLE_COMPRA WHERE id_compra = $1`,
+      `SELECT id_producto, id_departamento, cantidad, COALESCE(recibidos, 0) AS recibidos FROM DETALLE_COMPRA WHERE id_compra = $1`,
       [idCompra]
     );
 
     const deltas = new Map();
     for (const oldLine of detalleAnterior) {
-      acumularDelta(deltas, oldLine.id_producto, oldLine.id_departamento, -Number(oldLine.cantidad));
+      acumularDelta(deltas, oldLine.id_producto, oldLine.id_departamento, -Number(oldLine.recibidos || 0));
     }
     for (const newLine of detalleNormalizado) {
-      acumularDelta(deltas, newLine.id_producto, newLine.id_departamento, newLine.cantidad);
+      acumularDelta(deltas, newLine.id_producto, newLine.id_departamento, Number(newLine.recibidos || 0));
     }
 
     const ajustes = Array.from(deltas.values())
@@ -398,6 +415,9 @@ export async function update(req, res) {
     }
 
     await client.query('COMMIT');
+    if (ajustes.length > 0) {
+      publish('inventory.updated', { id_compra: idCompra });
+    }
     res.json({ ...compraActualizada, detalle: detalleNormalizado });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
@@ -438,13 +458,13 @@ export async function remove(req, res) {
     }
 
     const { rows } = await client.query(
-      `SELECT id_producto, id_departamento, cantidad FROM DETALLE_COMPRA WHERE id_compra = $1`,
+      `SELECT id_producto, id_departamento, COALESCE(recibidos, 0) AS recibidos FROM DETALLE_COMPRA WHERE id_compra = $1`,
       [idCompra]
     );
 
     const deltas = new Map();
     for (const d of rows) {
-      acumularDelta(deltas, d.id_producto, d.id_departamento, Number(d.cantidad));
+      acumularDelta(deltas, d.id_producto, d.id_departamento, Number(d.recibidos || 0));
     }
 
     const ajustes = Array.from(deltas.values())
@@ -469,7 +489,7 @@ export async function remove(req, res) {
       if (!invRows[0] || Number(invRows[0].cantidad_disponible) < entry.delta) {
         await client.query('ROLLBACK');
         return res.status(409).json({
-          error: 'No se puede eliminar la compra porque el inventario disponible es menor a la cantidad comprada.',
+          error: 'No se puede eliminar la compra porque el inventario disponible es menor a la cantidad recibida.',
         });
       }
 
@@ -483,6 +503,9 @@ export async function remove(req, res) {
     await client.query(`DELETE FROM COMPRA WHERE id_compra = $1`, [idCompra]);
 
     await client.query('COMMIT');
+    if (ajustes.length > 0) {
+      publish('inventory.updated', { id_compra: idCompra });
+    }
     res.json({ mensaje: 'Compra eliminada correctamente' });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
