@@ -125,7 +125,7 @@ function SistemasAlertas() {
                         <button
                             type="button"
                             className="sistemas-alerta__ver"
-                            onClick={() => navigate(alerta.esTicket ? '/tickets' : '/asignaciones')}
+                            onClick={() => navigate(alerta.esTicket ? '/tickets' : '/asignaciones?tab=solicitudes')}
                         >
                             Ver
                         </button>
