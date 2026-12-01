@@ -9,12 +9,12 @@ import './sidebar.css';
 const icons = {
     database: (
         <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <g stroke-width="0" />
-            <g stroke-linecap="round" stroke-linejoin="round" />
-            <g stroke="currentColor" stroke-width="1.5">
-                <path d="M4 18V6m16 6v6" stroke-linecap="round" />
+            <g strokeWidth="0" />
+            <g strokeLinecap="round" strokeLinejoin="round" />
+            <g stroke="currentColor" strokeWidth="1.5">
+                <path d="M4 18V6m16 6v6" strokeLinecap="round" />
                 <path d="M12 10c4.418 0 8-1.79 8-4s-3.582-4-8-4-8 1.79-8 4 3.582 4 8 4Z" />
-                <path d="M20 12c0 2.21-3.582 4-8 4s-8-1.79-8-4" stroke-linecap="round" />
+                <path d="M20 12c0 2.21-3.582 4-8 4s-8-1.79-8-4" strokeLinecap="round" />
                 <path d="M20 18c0 2.21-3.582 4-8 4s-8-1.79-8-4" />
             </g>
         </svg>
