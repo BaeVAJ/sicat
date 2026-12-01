@@ -31,6 +31,7 @@ function Inventario() {
     const { usuario } = useAuth();
     const isAdmin = usuario?.rol === 'admin';
     const isSistemas = Number(usuario?.id_departamento) === Number(1);
+    const canAccessAllDepts = isAdmin || isSistemas;
     const [searchParams] = useSearchParams();
     const navigate = useNavigate();
 
@@ -234,7 +235,7 @@ function Inventario() {
                 cantidad_disponible: 0,
                 cantidad_minima: 1,
             });
-            showMessage('success', `Producto agregado al inventario de ${String(departamentoNombre) || 'tu departamento'}.`);
+            showMessage('success', `Producto agregado al inventario de ${departamentoNombre || 'tu departamento'}.`);
         } catch (err) {
             const status = err.response?.status;
             const serverError = err.response?.data?.error ? String(err.response.data.error) : '';
@@ -265,7 +266,7 @@ function Inventario() {
         if (amount === Number(item[field])) return;
         if (!canEdit) return showMessage('error', 'No tienes permisos para modificar el inventario.');
 
-        const departamentoUsuario = isSystems ? Number(item.id_departamento) : Number(usuario?.id_departamento);
+        const departamentoUsuario = canAccessAllDepts ? Number(item.id_departamento) : Number(usuario?.id_departamento);
         setSaving(prev => [...prev, item]);
         showMessage('', '');
         try {
@@ -358,7 +359,7 @@ function Inventario() {
             if (filterEstado === 'OUT' && estado !== 'out') return false;
             if (filterEstado === 'OK' && estado !== 'ok') return false;
             if (filterEstado === 'ATENCION' && estado === 'ok') return false;
-            if (userDepartamento !== productoDepartamento && !isSystems) return false;
+            if (userDepartamento !== productoDepartamento && !canAccessAllDepts) return false;
             if (filterDepartamento !== 'ALL' && Number(filterDepartamento) !== Number(item.id_departamento)) return false;
             if (!texto) return true;
             return [item.producto, item.marca, item.modelo]
@@ -719,7 +720,7 @@ function Inventario() {
                         <option value="OUT">Agotados</option>
                         <option value="OK">Disponibles</option>
                     </select>
-                    {isSistemas && (
+                    {canAccessAllDepts && (
                         <select className="inv-select" value={filterDepartamento} onChange={(e) => setFilterDepartamento(e.target.value)}>
                             <option value="ALL">Todos los Departamentos</option>
                             {empresas.map((e) => {
@@ -780,7 +781,7 @@ function Inventario() {
                             <thead>
                                 <tr>
                                     <SortHeader label="Material" sortKey="material" sort={sort} onSort={toggleSort} />
-                                    {isSystems && <SortHeader label="Departamento" sortKey="departamento" sort={sort} onSort={toggleSort} />}
+                                    {canAccessAllDepts && <SortHeader label="Departamento" sortKey="departamento" sort={sort} onSort={toggleSort} />}
                                     <SortHeader label="Marca / Modelo" sortKey="marca" sort={sort} onSort={toggleSort} />
                                     <SortHeader label="Disponible" sortKey="disponible" sort={sort} onSort={toggleSort} />
                                     <th title="Al llegar a este nivel, se creara una alerta" className="inv-col-min" >Mínimo
@@ -799,7 +800,7 @@ function Inventario() {
                             <tbody>
                                 {visibles.map((item) => {
                                     const estado = estadoDe(item);
-                                    const puedeEditarItem = canEdit && (Number(item.id_departamento) === Number(usuario?.id_departamento) || isSystems);
+                                    const puedeEditarItem = canEdit && (Number(item.id_departamento) === Number(usuario?.id_departamento) || canAccessAllDepts);
                                     const isSavingItem = saving.some((s) => s.id_inventario === item.id_inventario);
                                     return (
                                         <tr key={item.id_inventario} className={isSavingItem ? 'inv-row--saving' : ''}>
@@ -809,7 +810,7 @@ function Inventario() {
                                                     {[item.marca, item.modelo].filter(Boolean).join(' · ') || 'Sin marca registrada'}
                                                 </div>
                                             </td>
-                                            {isSystems && (
+                                            {canAccessAllDepts && (
                                                 <td data-label="Departamento">
                                                     <div className="inv-table__main">{item.departamento || '—'}</div>
                                                 </td>
@@ -884,7 +885,7 @@ function Inventario() {
                                         value={newProduct.id_departamento}
                                         onChange={(event) => setNewProduct({ ...newProduct, id_departamento: event.target.value })}
                                         required
-                                        disabled={!isSystems}>
+                                        disabled={!canAccessAllDepts}>
                                         {departamentos.map((d) => (
                                             <option key={d.id_departamento} value={d.id_departamento}>{d.nombre} · {empresas.find((e) => e.id_empresa === d.id_empresa)?.nombre || ''}</option>
                                         ))}

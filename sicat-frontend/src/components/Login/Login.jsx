@@ -66,10 +66,11 @@ function Login() {
     const hasta = Number(localStorage.getItem(BLOQUEO_KEY));
     if (!hasta || hasta <= Date.now()) return;
 
-    const id = setInterval(() => {
+    let id = null;
+    const tick = () => {
       const restantes = Math.ceil((hasta - Date.now()) / 1000);
       if (restantes <= 0) {
-        clearInterval(id);
+        if (id) clearInterval(id);
         setIsBlocked(false);
         setIntentosLogin(0);
         setError('');
@@ -78,9 +79,14 @@ function Login() {
       } else {
         setError(`Has excedido el número de intentos. Intenta nuevamente en ${restantes} segundos.`);
       }
-    }, 1000);
+    };
 
-    return () => clearInterval(id);
+    queueMicrotask(tick);
+    id = setInterval(tick, 1000);
+
+    return () => {
+      if (id) clearInterval(id);
+    };
   }, [isBlocked]);
 
   const handleSubmit = async (e) => {

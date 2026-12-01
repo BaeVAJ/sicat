@@ -665,7 +665,7 @@ function VerEmpresa() {
                                 </div>
 
                                 <div className="empresa-form-group">
-                                    <label className="empresa-form-label">RFC</label>
+                                    <label className="empresa-form-label">RFC (Opcional)</label>
                                     <input
                                         type="text"
                                         className="empresa-form-input"
@@ -673,8 +673,6 @@ function VerEmpresa() {
                                         value={rfc}
                                         onChange={(e) => setRfc(e.target.value.toUpperCase())}
                                         maxLength={13}
-                                        minLength={12}
-                                        required
                                     />
                                 </div>
 

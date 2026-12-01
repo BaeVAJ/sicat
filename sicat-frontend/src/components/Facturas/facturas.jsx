@@ -610,17 +610,17 @@ function Facturas() {
         abonar: (factura) => openPagoModal(factura.id_factura, factura),
         detalle: setFacturaDetalle,
         editar: openFacturaModal,
-        eliminar: setFacturaToDelete,
+        eliminar: (factura) => { setError(''); setFacturaToDelete(factura); },
         openFacturaFile,
         replaceFacturaDoc: (factura, tipo) => triggerReplaceDoc('factura', factura, tipo),
-        deleteFacturaDoc: (factura, tipo) => setDocToDelete({ scope: 'factura', record: factura, tipo }),
+        deleteFacturaDoc: (factura, tipo) => { setError(''); setDocToDelete({ scope: 'factura', record: factura, tipo }); },
         copy: handleCopyUuid,
         pagoDetalle: setPagoDetalle,
         pagoEditar: openEditPago,
-        pagoEliminar: setPagoToDelete,
+        pagoEliminar: (pago) => { setError(''); setPagoToDelete(pago); },
         openComplementoFile,
         replaceComplementoDoc: (pago, tipo) => triggerReplaceDoc('complemento', pago, tipo),
-        deleteComplementoDoc: (pago, tipo) => setDocToDelete({ scope: 'complemento', record: pago, tipo }),
+        deleteComplementoDoc: (pago, tipo) => { setError(''); setDocToDelete({ scope: 'complemento', record: pago, tipo }); },
     };
 
     useEffect(() => {
@@ -888,7 +888,9 @@ function Facturas() {
                         busy={actionLoading}
                         confirmLabel="Sí, Eliminar"
                         busyLabel="Eliminando..."
-                        onCancel={() => setFacturaToDelete(null)}
+                        error={error}
+                        onClearError={() => setError('')}
+                        onCancel={() => { setError(''); setFacturaToDelete(null); }}
                         onConfirm={confirmDeleteFactura}
                     >
                         ¿Estás seguro de que deseas eliminar la factura con UUID{' '}
@@ -902,7 +904,9 @@ function Facturas() {
                         busy={Boolean(deletingPagoId)}
                         confirmLabel="Sí, eliminar"
                         busyLabel="Eliminando..."
-                        onCancel={() => setPagoToDelete(null)}
+                        error={error}
+                        onClearError={() => setError('')}
+                        onCancel={() => { setError(''); setPagoToDelete(null); }}
                         onConfirm={() => removePago(pagoToDelete)}
                     >
                         ¿Eliminar el complemento de pago <strong>#{pagoToDelete.num_pago || '—'}</strong> con fecha{' '}
@@ -916,7 +920,9 @@ function Facturas() {
                         busy={actionLoading}
                         confirmLabel="Sí, eliminar documento"
                         busyLabel="Eliminando..."
-                        onCancel={() => setDocToDelete(null)}
+                        error={error}
+                        onClearError={() => setError('')}
+                        onCancel={() => { setError(''); setDocToDelete(null); }}
                         onConfirm={confirmDeleteDoc}
                     >
                         ¿Estás seguro de que deseas eliminar el archivo{' '}

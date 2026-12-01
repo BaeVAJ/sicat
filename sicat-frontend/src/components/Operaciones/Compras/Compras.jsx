@@ -27,6 +27,7 @@ function Compras() {
     const [proveedores, setProveedores] = useState([]);
     const [empresas, setEmpresas] = useState([]);
     const [productos, setProductos] = useState([]);
+    const [categorias, setCategorias] = useState([]);
     const [departamentos, setDepartamentos] = useState([]);
     const [facturas, setFacturas] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -79,11 +80,12 @@ function Compras() {
             showMessage('', '');
         }
         try {
-            const [cRes, pRes, eRes, prRes, dRes, facRes] = await Promise.all([
+            const [cRes, pRes, eRes, prRes, catRes, dRes, facRes] = await Promise.all([
                 client.get('/compras'),
                 client.get('/proveedores').catch(() => ({ data: {} })),
                 client.get('/empresas').catch(() => ({ data: {} })),
                 client.get('/productos').catch(() => ({ data: {} })),
+                client.get('/categorias').catch(() => ({ data: [] })),
                 client.get('/departamentos').catch(() => ({ data: {} })),
                 client.get('/facturas').catch(() => ({ data: {} })),
             ]);
@@ -91,6 +93,7 @@ function Compras() {
             setProveedores(Array.isArray(pRes.data) ? pRes.data : []);
             setEmpresas(Array.isArray(eRes.data) ? eRes.data : []);
             setProductos(Array.isArray(prRes.data) ? prRes.data : []);
+            setCategorias(Array.isArray(catRes.data) ? catRes.data : []);
             setDepartamentos(Array.isArray(dRes.data) ? dRes.data : []);
             setFacturas(Array.isArray(facRes.data) ? facRes.data : []);
         } catch (err) {
@@ -469,10 +472,15 @@ function Compras() {
     }
 
     const handleCrearProducto = async (producto, idx) => {
+        const defaultCatId = categorias[0]?.id_categoria;
+        if (!defaultCatId) {
+            showMessage('error', 'No hay categorías registradas para crear el producto.');
+            return;
+        }
         setActionLoading(true);
         const p = {
             nombre: producto,
-            id_categoria: 1,
+            id_categoria: Number(defaultCatId),
         };
         try {
             const { data } = await client.post('/productos', p);
@@ -1042,7 +1050,7 @@ function Compras() {
                                                                                     {item.nombre} {item.marca ? ` - ${item.marca}` : ''} {item.modelo ? ` - ${item.modelo}` : ''}
                                                                                 </li>
                                                                             ))}
-                                                                            {sugerencias.length === 0 && (line.producto_texto || '').trim() && (
+                                                                            {isAdmin && sugerencias.length === 0 && (line.producto_texto || '').trim() && (
                                                                                 <li
                                                                                     className="search-result-item"
                                                                                     onMouseDown={(e) => e.preventDefault()}

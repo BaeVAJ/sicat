@@ -26,7 +26,6 @@ function SistemasAlertas() {
     };
 
     useEffect(() => {
-        // No hay usuario o no es de sistemas → ni intentamos conectar
         if (!esSistemas) return;
 
         const timers = new Set();

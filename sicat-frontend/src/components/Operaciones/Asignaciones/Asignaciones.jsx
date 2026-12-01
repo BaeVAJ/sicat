@@ -75,7 +75,7 @@ function Asignaciones() {
     useEffect(() => {
         const pedido = location.state?.pedido;
         if (!pedido || inventario.length === 0 || departamentos.length === 0) return;
-        const inv = inventario.find((item) => String(item.id_producto) === String(pedido.id_producto) && Number(item.cantidad_disponible) > 0);
+        const inv = inventario.find((item) => Number(item.id_departamento) === 1 && String(item.id_producto) === String(pedido.id_producto) && Number(item.cantidad_disponible) > 0);
         queueMicrotask(() => {
             setFormIdInventario(inv ? String(inv.id_inventario) : '');
             setFormIdDepartamento(String(pedido.id_departamento || ''));

@@ -224,7 +224,7 @@ export function Modal({ title, subtitle, label, onClose, busy = false, maxWidth,
     );
 }
 
-export function ConfirmModal({ title, busy, confirmLabel, busyLabel, onCancel, onConfirm, children }) {
+export function ConfirmModal({ title, busy, confirmLabel, busyLabel, error = '', onClearError, onCancel, onConfirm, children }) {
     return (
         <Modal title={title} danger maxWidth="420px" busy={busy} onClose={onCancel}
             footer={
@@ -238,6 +238,7 @@ export function ConfirmModal({ title, busy, confirmLabel, busyLabel, onCancel, o
                 </>
             }
         >
+            {error && <Alert type="error" onClose={onClearError}>{error}</Alert>}
             <p style={{ color: '#cbd5e1', fontSize: '0.92rem', lineHeight: '1.5', margin: '0.5rem 0 1.5rem' }}>
                 {children}
             </p>
