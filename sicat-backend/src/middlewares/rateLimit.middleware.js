@@ -35,3 +35,21 @@ export const apiRateLimiter = rateLimit({
     error: 'Demasiadas solicitudes. Intenta nuevamente en un momento.',
   },
 });
+
+/**
+ * Limita las descargas de respaldos completos de la base de datos (5 cada 15 min).
+ */
+export const backupRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  keyGenerator: (req) => {
+    const ipKey = ipKeyGenerator(req.ip || '127.0.0.1');
+    const userId = req.usuario?.id_usuario ?? 'anon';
+    return `backup:${ipKey}:${userId}`;
+  },
+  message: {
+    error: 'Límite de descargas de respaldo alcanzado. Espera 15 minutos e intenta nuevamente.',
+  },
+});
