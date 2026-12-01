@@ -161,8 +161,12 @@ export function parseCfdiXml(text) {
     }
 
     const metodo = comprobante?.getAttribute('MetodoPago')?.toUpperCase();
+    const serieXml = comprobante?.getAttribute('Serie')?.trim();
+    const folioXml = comprobante?.getAttribute('Folio')?.trim();
+    const folioCombinado = [serieXml, folioXml].filter(Boolean).join('-') || null;
     const campos = {
         uuidFiscal: timbre?.getAttribute('UUID'),
+        folio: folioCombinado,
         rfcEmisor: emisor?.getAttribute('Rfc')?.toUpperCase(),
         rfcReceptor: receptor?.getAttribute('Rfc')?.toUpperCase(),
         fechaEmision: comprobante?.getAttribute('Fecha')?.split('T')[0],
@@ -234,7 +238,7 @@ export function enriquecerFacturas(facturas, ppdResumenes, complementos) {
         }
 
         const busqueda = normalizar([
-            f.uuid_fiscal, f.empresa, f.proveedor, f.rfc_emisor, f.rfc_receptor, f.id_compra,
+            f.uuid_fiscal, f.folio, f.productos, f.empresa, f.proveedor, f.rfc_emisor, f.rfc_receptor, f.id_compra,
             ...resumen.pagos.map((p) => [p.forma_pago, p.num_pago, mostrarFechaCorta(p.fecha_pago)].join(' ')),
         ].join(' '));
 
