@@ -1,13 +1,12 @@
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import LoadingPage from './LoadingPage/loadingPage.jsx';
 
-function RutaProtegida({ children, rolesPermitidos }) {
+function RutaProtegida({ children, rolesPermitidos, departamentosPermitidos }) {
   const { usuario, cargando } = useAuth();
 
   if (cargando) return (
-    <div className="flex items-center justify-center h-screen text-gray-500">
-      Cargando...
-    </div>
+    <LoadingPage />
   );
 
   if (!usuario) return <Navigate to="/Login" replace />;
@@ -15,6 +14,14 @@ function RutaProtegida({ children, rolesPermitidos }) {
   if (rolesPermitidos && !rolesPermitidos.includes(usuario.rol)){
     return <Navigate to="/404" replace />;
   }
+
+  if (
+    departamentosPermitidos &&
+    !departamentosPermitidos.includes(Number(usuario.id_departamento))
+  ) {
+    return <Navigate to="/404" replace />;
+  }
+
   return children;
 }
 
