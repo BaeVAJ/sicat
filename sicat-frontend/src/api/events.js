@@ -10,27 +10,100 @@ const eventTypes = [
     'assignment.returned',
 ];
 
+export const INITIAL_RETRY_DELAY_MS = 1000;
+export const MAX_RETRY_DELAY_MS = 30000;
+export const BACKOFF_FACTOR = 2;
+export const JITTER_RATIO = 0.25;
+
 let connection = null;
+let reconnectTimer = null;
+let retryAttempt = 0;
+let sessionRevoked = false;
+let lifecycleListenersAttached = false;
 const subscribers = new Set();
 
-function closeConnection() {
+function clearReconnectTimer() {
+    if (reconnectTimer !== null) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+    }
+}
+
+function computeBackoffDelay(attempt) {
+    const base = Math.min(INITIAL_RETRY_DELAY_MS * (BACKOFF_FACTOR ** attempt), MAX_RETRY_DELAY_MS);
+    const jitter = Math.round(Math.random() * base * JITTER_RATIO);
+    return Math.min(base + jitter, MAX_RETRY_DELAY_MS);
+}
+
+function closeConnection({ cancelReconnect = true } = {}) {
+    if (cancelReconnect) {
+        clearReconnectTimer();
+    }
+
     if (!connection) return;
 
     connection.handlers.forEach(([type, handler]) =>
         connection.source.removeEventListener(type, handler)
     );
+    connection.source.onopen = null;
+    connection.source.onerror = null;
 
     connection.source.close();
     connection = null;
 }
 
+function scheduleReconnect() {
+    if (subscribers.size === 0 || sessionRevoked || reconnectTimer !== null || connection) {
+        return;
+    }
+
+    const delay = computeBackoffDelay(retryAttempt);
+    retryAttempt += 1;
+
+    reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        if (subscribers.size === 0 || sessionRevoked || connection) {
+            return;
+        }
+        connection = createConnection();
+    }, delay);
+}
+
+function attachLifecycleListeners() {
+    if (lifecycleListenersAttached || typeof window === 'undefined') {
+        return;
+    }
+
+    lifecycleListenersAttached = true;
+
+    window.addEventListener('beforeunload', () => {
+        closeConnection({ cancelReconnect: true });
+    });
+
+    window.addEventListener('online', () => {
+        if (subscribers.size > 0 && !sessionRevoked && !connection) {
+            clearReconnectTimer();
+            retryAttempt = 0;
+            connection = createConnection();
+        }
+    });
+}
+
 function createConnection() {
-    const baseUrl = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '');
+    const baseUrl = (import.meta.env?.VITE_API_URL || '/api').replace(/\/+$/, '');
 
     const source = new EventSource(
         `${baseUrl}/events/stream`,
         { withCredentials: true }
     );
+
+    const onConnected = () => {
+        if (!connection || connection.source !== source) return;
+        retryAttempt = 0;
+        clearReconnectTimer();
+    };
+
+    source.onopen = onConnected;
 
     const handlers = eventTypes.map((type) => {
         const handler = (event) => {
@@ -52,8 +125,14 @@ function createConnection() {
         return [type, handler];
     });
 
+    source.addEventListener('connected', onConnected);
+    handlers.push(['connected', onConnected]);
+
     const onSessionRevoked = () => {
-        closeConnection();
+        if (!connection || connection.source !== source) return;
+        sessionRevoked = true;
+        retryAttempt = 0;
+        closeConnection({ cancelReconnect: true });
         if (typeof window !== 'undefined' && window.location.pathname.toLowerCase() !== '/login') {
             window.location.href = '/Login';
         }
@@ -62,12 +141,12 @@ function createConnection() {
     handlers.push(['session_revoked', onSessionRevoked]);
 
     source.onerror = () => {
-        if (source.readyState === EventSource.CLOSED) {
-            console.warn(
-                '[SICAT] SSE cerrado, se recreará en el próximo subscribe.'
-            );
+        if (!connection || connection.source !== source) return;
 
-            closeConnection();
+        closeConnection({ cancelReconnect: false });
+
+        if (subscribers.size > 0 && !sessionRevoked) {
+            scheduleReconnect();
         }
     };
 
@@ -82,17 +161,20 @@ export function subscribeToEvents(onEvent) {
         return () => {};
     }
 
-    if (!connection) {
+    attachLifecycleListeners();
+    sessionRevoked = false;
+    subscribers.add(onEvent);
+
+    if (!connection && reconnectTimer === null) {
         connection = createConnection();
     }
-
-    subscribers.add(onEvent);
 
     return () => {
         subscribers.delete(onEvent);
 
         if (subscribers.size === 0) {
-            closeConnection();
+            retryAttempt = 0;
+            closeConnection({ cancelReconnect: true });
         }
     };
 }
