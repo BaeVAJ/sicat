@@ -1,44 +1,44 @@
 -- =============================================
 -- SICAT — Base de datos
--- PostgreSQL 
+-- PostgreSQL
 -- =============================================
 
 -- ============================
 -- TIPOS ENUM
 -- ============================
-CREATE type estado_pago_t    AS ENUM ('PENDIENTE', 'PAGADO', 'VENCIDO', 'CANCELADO', 'PAGO INCOMPLETO');
-CREATE TYPE tipo_pago_t      AS ENUM ('Contado', 'Credito', 'Transferencia', 'Cheque');
-CREATE TYPE tipo_categoria_t AS ENUM ('equipo', 'insumo', 'accesorio');
-CREATE TYPE estado_ticket_t  AS ENUM ('PENDIENTE', 'EN_PROCESO', 'SOLUCIONADO');
-CREATE TYPE metodo_pago_t    AS ENUM ('PUE', 'PPD');
-CREATE TYPE uso_cfdi_t       AS ENUM (
+CREATE TYPE estado_factura_t   AS ENUM ('PENDIENTE', 'PAGADO', 'PAGO_PARCIAL', 'CANCELADO');
+CREATE TYPE tipo_pago_t        AS ENUM ('Contado', 'Credito', 'Transferencia', 'Cheque');
+CREATE TYPE tipo_categoria_t   AS ENUM ('equipo', 'insumo', 'accesorio');
+CREATE TYPE estado_ticket_t    AS ENUM ('PENDIENTE', 'EN_PROCESO', 'SOLUCIONADO');
+CREATE TYPE metodo_pago_t      AS ENUM ('PUE', 'PPD');
+CREATE TYPE uso_cfdi_t         AS ENUM (
     'G01', 'G02', 'G03',
     'I01', 'I02', 'I03', 'I04', 'I05', 'I06', 'I07', 'I08',
     'D01', 'D02', 'D03', 'D04', 'D05', 'D06', 'D07', 'D08', 'D09', 'D10',
     'P01', 'CP01', 'CN01', 'S01'
 );
-CREATE TYPE estatus_asig_t   AS ENUM ('ACTIVO', 'DEVUELTO');
-CREATE TYPE estatus_pedido_t AS ENUM ('PENDIENTE', 'ENTREGADO', 'CANCELADO');
-CREATE TYPE rol_t            AS ENUM ('admin', 'gerente', 'usuario');
-CREATE TYPE estatus_empleado as ENUM ('activo', 'inactivo', 'suspendido');
+CREATE TYPE estatus_asig_t     AS ENUM ('ACTIVO', 'DEVUELTO');
+CREATE TYPE estatus_pedido_t   AS ENUM ('PENDIENTE', 'ENTREGADO', 'CANCELADO');
+CREATE TYPE rol_t              AS ENUM ('admin', 'gerente', 'usuario');
+CREATE TYPE estatus_empleado_t AS ENUM ('activo', 'inactivo', 'suspendido');
 
 -- ============================
 -- TABLAS
 -- ============================
 
 CREATE TABLE EMPRESA (
-    id_empresa  SERIAL PRIMARY KEY,
-    nombre      VARCHAR(120) NOT NULL,
-    rfc         CHAR(13),
-    direccion   VARCHAR(255),
-    activa      BOOLEAN DEFAULT TRUE
+    id_empresa SERIAL PRIMARY KEY,
+    nombre     VARCHAR(120) NOT NULL,
+    rfc        CHAR(13),
+    direccion  VARCHAR(255),
+    activa     BOOLEAN DEFAULT TRUE
 );
 
 CREATE TABLE DEPARTAMENTO (
     id_departamento SERIAL PRIMARY KEY,
     id_empresa      INT NOT NULL,
     nombre          VARCHAR(100) NOT NULL,
-    CONSTRAINT fk_empresaDP FOREIGN KEY (id_empresa) 
+    CONSTRAINT fk_empresaDP FOREIGN KEY (id_empresa)
         REFERENCES EMPRESA(id_empresa)
 );
 
@@ -55,7 +55,7 @@ CREATE TABLE PRODUCTO (
     nombre       VARCHAR(150) NOT NULL,
     marca        VARCHAR(80),
     modelo       VARCHAR(80),
-    CONSTRAINT fk_categoriaP FOREIGN KEY (id_categoria) 
+    CONSTRAINT fk_categoriaP FOREIGN KEY (id_categoria)
         REFERENCES CATEGORIA(id_categoria)
 );
 
@@ -64,18 +64,18 @@ CREATE TABLE PROVEEDOR (
     nombre       VARCHAR(120) NOT NULL,
     telefono     CHAR(10),
     email        VARCHAR(254) UNIQUE,
-    tipo_pago    tipo_pago_t NOT NULL
+    tipo_pago    tipo_pago_t
 );
 
 CREATE TABLE USUARIOS (
-    id_usuario      SERIAL PRIMARY KEY,
-    id_departamento INT,
-    nombre          VARCHAR(120) NOT NULL,
-    correo          VARCHAR(254) UNIQUE NOT NULL,
-    contrasena      VARCHAR(255) NOT NULL,
-    rol             rol_t DEFAULT 'usuario',
-    estatus_empleado estatus_empleado DEFAULT 'activo',
-    CONSTRAINT fk_departamentoU FOREIGN KEY (id_departamento) 
+    id_usuario       SERIAL PRIMARY KEY,
+    id_departamento  INT,
+    nombre           VARCHAR(120) NOT NULL,
+    correo           VARCHAR(254) UNIQUE NOT NULL,
+    contrasena       VARCHAR(255) NOT NULL,
+    rol              rol_t DEFAULT 'usuario',
+    estatus_empleado estatus_empleado_t DEFAULT 'activo',
+    CONSTRAINT fk_departamentoU FOREIGN KEY (id_departamento)
         REFERENCES DEPARTAMENTO(id_departamento)
 );
 
@@ -85,9 +85,9 @@ CREATE TABLE COMPRA (
     id_empresa   INT,
     fecha_compra DATE NOT NULL DEFAULT CURRENT_DATE,
     total        NUMERIC(10,2),
-    CONSTRAINT fk_proveedorC FOREIGN KEY (id_proveedor) 
+    CONSTRAINT fk_proveedorC FOREIGN KEY (id_proveedor)
         REFERENCES PROVEEDOR(id_proveedor),
-    CONSTRAINT fk_empresaC FOREIGN KEY (id_empresa)   
+    CONSTRAINT fk_empresaC FOREIGN KEY (id_empresa)
         REFERENCES EMPRESA(id_empresa)
 );
 
@@ -96,48 +96,57 @@ CREATE TABLE DETALLE_COMPRA (
     id_producto     INT NOT NULL,
     cantidad        INT NOT NULL,
     precio_unitario NUMERIC(10,2) NOT NULL,
-    PRIMARY KEY (id_compra, id_producto),
-    CONSTRAINT fk_compraD FOREIGN KEY (id_compra)   
+    id_departamento INT,
+    recibidos       SMALLINT,
+    CONSTRAINT fk_compraD FOREIGN KEY (id_compra)
         REFERENCES COMPRA(id_compra),
-    CONSTRAINT fk_productoD FOREIGN KEY (id_producto) 
-        REFERENCES PRODUCTO(id_producto)
+    CONSTRAINT fk_productoD FOREIGN KEY (id_producto)
+        REFERENCES PRODUCTO(id_producto),
+    CONSTRAINT fk_departamentoD FOREIGN KEY (id_departamento)
+        REFERENCES DEPARTAMENTO(id_departamento)
+);
+
+CREATE TABLE CODIGO_PAGO (
+    codigo_pago TEXT PRIMARY KEY,
+    descripcion TEXT NOT NULL UNIQUE
 );
 
 CREATE TABLE FACTURA (
-    id_factura     SERIAL PRIMARY KEY,
-    id_compra      INT,
-    uuid_fiscal    UUID NOT NULL,
-    rfc_emisor     CHAR(13),
-    rfc_receptor   CHAR(13),
-    fecha_emision  DATE,
-    monto_subtotal NUMERIC(10,2),
-    monto_iva      NUMERIC(10,2),
-    metodo_pago    metodo_pago_t,
-    uso_cfdi       uso_cfdi_t NOT NULL,
-    archivo_url    TEXT,
+    id_factura      SERIAL PRIMARY KEY,
+    id_compra       INT,
+    uuid_fiscal     UUID NOT NULL,
+    rfc_emisor      CHAR(13),
+    rfc_receptor    CHAR(13),
+    fecha_emision   TIMESTAMPTZ,
+    monto_subtotal  NUMERIC(10,2),
+    monto_iva       NUMERIC(10,2),
+    metodo_pago     metodo_pago_t,
+    uso_cfdi        uso_cfdi_t NOT NULL,
+    archivo_url     TEXT,
     archivo_xml_url TEXT,
-    estado         estado_pago_t DEFAULT 'PENDIENTE',
-    CONSTRAINT fk_compraF FOREIGN KEY (id_compra) 
+    estado          estado_factura_t NOT NULL DEFAULT 'PENDIENTE',
+    folio           VARCHAR(50),
+    CONSTRAINT fk_compraF FOREIGN KEY (id_compra)
         REFERENCES COMPRA(id_compra)
 );
+
 CREATE TABLE DETALLES_FACTURA (
     id_detalle_factura SERIAL PRIMARY KEY,
-    id_factura      INT NOT NULL,
-    num_pago        INT,
-    codigo_pago     VARCHAR(50),
-    fecha_pago      DATE NOT NULL,
-    saldo_anterior  NUMERIC(10,2),
-    monto_pago      NUMERIC(10,2) NOT NULL,
-    forma_pago      VARCHAR(100),
-    falta_pagar     NUMERIC(10,2),
-    url_pdf         TEXT,
-    url_xml         TEXT,
+    id_factura         INT NOT NULL,
+    num_pago           INT,
+    codigo_pago        TEXT,
+    fecha_pago         TIMESTAMPTZ NOT NULL,
+    saldo_anterior     NUMERIC(10,2),
+    monto_pago         NUMERIC(10,2) NOT NULL,
+    forma_pago         VARCHAR(100),
+    falta_pagar        NUMERIC(10,2),
+    url_pdf            TEXT,
+    url_xml            TEXT,
     CONSTRAINT fk_facturaDF FOREIGN KEY (id_factura)
-        REFERENCES FACTURA(id_factura) ON DELETE CASCADE
-);
-CREATE TABLE CODIGO_PAGO (
-    codigo_pago VARCHAR(50) PRIMARY KEY,
-    descripcion  VARCHAR(100) NOT NULL
+        REFERENCES FACTURA(id_factura) ON DELETE CASCADE,
+    CONSTRAINT fk_codigo_pagoDF FOREIGN KEY (codigo_pago)
+        REFERENCES CODIGO_PAGO(codigo_pago),
+    CONSTRAINT uq_detalle_factura_num_pago UNIQUE (id_factura, num_pago)
 );
 
 CREATE TABLE INVENTARIO (
@@ -146,62 +155,149 @@ CREATE TABLE INVENTARIO (
     id_departamento     INT,
     cantidad_disponible INT DEFAULT 0,
     cantidad_minima     INT DEFAULT 1,
-    CONSTRAINT fk_productoIN FOREIGN KEY (id_producto)     
+    CONSTRAINT fk_productoIN FOREIGN KEY (id_producto)
         REFERENCES PRODUCTO(id_producto),
-    CONSTRAINT fk_departamentoIN FOREIGN KEY (id_departamento) 
+    CONSTRAINT fk_departamentoIN FOREIGN KEY (id_departamento)
         REFERENCES DEPARTAMENTO(id_departamento),
     CONSTRAINT uq_inventario_producto_departamento UNIQUE (id_producto, id_departamento)
+);
+
+CREATE TABLE PEDIDO_MATERIAL (
+    id_pedido            SERIAL PRIMARY KEY,
+    id_departamento      INT,
+    id_producto          INT,
+    stock_actual         INT NOT NULL,
+    stock_deseado        INT NOT NULL,
+    urgente              BOOLEAN DEFAULT FALSE,
+    fecha_solicitud      DATE DEFAULT CURRENT_DATE,
+    estatus              estatus_pedido_t DEFAULT 'PENDIENTE',
+    descripcion_material TEXT,
+    cantidad_solicitada  INT NOT NULL DEFAULT 1,
+    id_usuario           INT,
+    CONSTRAINT fk_departamentoPM FOREIGN KEY (id_departamento)
+        REFERENCES DEPARTAMENTO(id_departamento),
+    CONSTRAINT fk_productoPM FOREIGN KEY (id_producto)
+        REFERENCES PRODUCTO(id_producto),
+    CONSTRAINT fk_usuarioPM FOREIGN KEY (id_usuario)
+        REFERENCES USUARIOS(id_usuario)
 );
 
 CREATE TABLE ASIGNACION (
     id_asignacion    SERIAL PRIMARY KEY,
     id_inventario    INT,
     id_departamento  INT,
-    id_pedido        INT,
-    cantidad         INT NOT NULL DEFAULT 1,
-    es_devolvible   BOOLEAN NOT NULL DEFAULT FALSE,
     fecha_asignacion DATE NOT NULL DEFAULT CURRENT_DATE,
     fecha_devolucion DATE,
     condicion        VARCHAR(40),
     estatus          estatus_asig_t DEFAULT 'ACTIVO',
-    CONSTRAINT fk_inventarioAS FOREIGN KEY (id_inventario)   
+    id_pedido        INT,
+    cantidad         INT NOT NULL DEFAULT 1,
+    es_devolvible    BOOLEAN NOT NULL DEFAULT FALSE,
+    CONSTRAINT fk_inventarioAS FOREIGN KEY (id_inventario)
         REFERENCES INVENTARIO(id_inventario),
-    CONSTRAINT fk_departamentoAS FOREIGN KEY (id_departamento) 
-        REFERENCES DEPARTAMENTO(id_departamento)
-);
-
-CREATE TABLE PEDIDO_MATERIAL (
-    id_pedido       SERIAL PRIMARY KEY,
-    id_departamento INT,
-    id_producto     INT,
-    descripcion_material TEXT,
-    cantidad_solicitada INT NOT NULL DEFAULT 1,
-    stock_actual    INT NOT NULL DEFAULT 0,
-    stock_deseado   INT NOT NULL DEFAULT 1,
-    urgente         BOOLEAN DEFAULT FALSE,
-    fecha_solicitud DATE DEFAULT CURRENT_DATE,
-    estatus         estatus_pedido_t DEFAULT 'PENDIENTE',
-    CONSTRAINT fk_departamentoPM FOREIGN KEY (id_departamento) 
+    CONSTRAINT fk_departamentoAS FOREIGN KEY (id_departamento)
         REFERENCES DEPARTAMENTO(id_departamento),
-    CONSTRAINT fk_productoPM FOREIGN KEY (id_producto)     
-        REFERENCES PRODUCTO(id_producto)
+    CONSTRAINT fk_pedidoAS FOREIGN KEY (id_pedido)
+        REFERENCES PEDIDO_MATERIAL(id_pedido)
 );
-
-ALTER TABLE ASIGNACION
-    ADD CONSTRAINT fk_pedidoAS FOREIGN KEY (id_pedido)
-    REFERENCES PEDIDO_MATERIAL(id_pedido);
 
 CREATE TABLE TICKETS (
     id_ticket       SERIAL PRIMARY KEY,
-    id_usuario      INT,
     id_departamento INT,
     fecha_creacion  DATE NOT NULL DEFAULT CURRENT_DATE,
-    fecha_limite    DATE NOT NULL DEFAULT (CURRENT_DATE + 3),
     fecha_solucion  DATE,
     descripcion     TEXT,
     estado          estado_ticket_t DEFAULT 'PENDIENTE',
-    urgente         BOOLEAN DEFAULT FALSE,
-    CONSTRAINT fk_usuarioT FOREIGN KEY (id_usuario) REFERENCES USUARIOS(id_usuario),
-    CONSTRAINT fk_departamentoT FOREIGN KEY (id_departamento) 
-        REFERENCES DEPARTAMENTO(id_departamento)
+    urgente         BOOLEAN,
+    id_usuario      INT,
+    fecha_limite    DATE,
+    CONSTRAINT fk_departamentoT FOREIGN KEY (id_departamento)
+        REFERENCES DEPARTAMENTO(id_departamento),
+    CONSTRAINT fk_usuarioT FOREIGN KEY (id_usuario)
+        REFERENCES USUARIOS(id_usuario)
 );
+
+CREATE TABLE SESIONES (
+    token_hash    TEXT PRIMARY KEY,
+    id_usuario    INT NOT NULL,
+    ip            VARCHAR(64),
+    user_agent    TEXT,
+    creado_en     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    ultimo_uso_en TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    expira_en     TIMESTAMPTZ NOT NULL,
+    revocada_en   TIMESTAMPTZ,
+    CONSTRAINT fk_usuarioS FOREIGN KEY (id_usuario)
+        REFERENCES USUARIOS(id_usuario) ON DELETE CASCADE
+);
+
+-- ============================
+-- FUNCIONES Y TRIGGERS
+-- ============================
+
+CREATE OR REPLACE FUNCTION fn_recalcular_estado_factura_ppd()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_id     INT := COALESCE(NEW.id_factura, OLD.id_factura);
+    v_metodo metodo_pago_t;
+    v_estado estado_factura_t;
+    v_total  NUMERIC(10,2);
+    v_pagado NUMERIC(10,2);
+    v_nuevo  estado_factura_t;
+BEGIN
+    SELECT metodo_pago, estado,
+           COALESCE(monto_subtotal, 0) + COALESCE(monto_iva, 0)
+      INTO v_metodo, v_estado, v_total
+    FROM FACTURA
+    WHERE id_factura = v_id;
+
+    IF NOT FOUND OR v_metodo IS DISTINCT FROM 'PPD'::metodo_pago_t THEN
+        RETURN NULL;
+    END IF;
+
+    IF v_estado = 'CANCELADO'::estado_factura_t THEN
+        RETURN NULL;
+    END IF;
+
+    SELECT COALESCE(SUM(monto_pago), 0)
+      INTO v_pagado
+    FROM DETALLES_FACTURA
+    WHERE id_factura = v_id;
+
+    IF v_total > 0 AND v_pagado >= v_total THEN
+        v_nuevo := 'PAGADO';
+    ELSIF v_pagado > 0 THEN
+        v_nuevo := 'PAGO_PARCIAL';
+    ELSE
+        v_nuevo := 'PENDIENTE';
+    END IF;
+
+    IF v_estado IS DISTINCT FROM v_nuevo THEN
+        UPDATE FACTURA SET estado = v_nuevo WHERE id_factura = v_id;
+    END IF;
+
+    RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER trg_recalcular_estado_factura_ppd
+    AFTER INSERT OR UPDATE OR DELETE ON DETALLES_FACTURA
+    FOR EACH ROW EXECUTE FUNCTION fn_recalcular_estado_factura_ppd();
+
+CREATE TRIGGER trg_recalcular_estado_factura_ppd_montos
+    AFTER INSERT OR UPDATE OF monto_subtotal, monto_iva, metodo_pago ON FACTURA
+    FOR EACH ROW EXECUTE FUNCTION fn_recalcular_estado_factura_ppd();
+
+-- ============================
+-- ÍNDICES DE RENDIMIENTO
+-- ============================
+
+CREATE INDEX idx_detalle_compra_id_compra   ON DETALLE_COMPRA (id_compra);
+CREATE INDEX idx_detalle_compra_id_producto ON DETALLE_COMPRA (id_producto);
+CREATE INDEX idx_factura_id_compra          ON FACTURA (id_compra);
+CREATE INDEX idx_factura_folio              ON FACTURA (folio);
+CREATE INDEX idx_pedido_material_id_usuario ON PEDIDO_MATERIAL (id_usuario);
+CREATE INDEX idx_asignacion_id_departamento ON ASIGNACION (id_departamento);
+CREATE INDEX idx_sesiones_usuario_activa    ON SESIONES (id_usuario) WHERE revocada_en IS NULL;
+CREATE INDEX idx_sesiones_expira            ON SESIONES (expira_en);
