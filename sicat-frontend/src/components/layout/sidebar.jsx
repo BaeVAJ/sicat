@@ -206,7 +206,7 @@ const grupos = [
         icon: 'database',
         roles: ['admin'],
         enlaces: [
-            { to: '/respalos', label: 'Base de datos', icon: 'database', roles: ['admin'], incluirDepartamentos: [1] }
+            { to: '/respaldos', label: 'Base de datos', icon: 'database', roles: ['admin'], incluirDepartamentos: [1] }
         ]
     },
 ];
