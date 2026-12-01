@@ -138,8 +138,8 @@ function Usuarios() {
     const stats = useMemo(() => {
         const total = usuarios.length;
         const activos = usuarios.filter((u) => (u.estatus_empleado || 'activo') === 'activo').length;
-        const inactivos = usuarios.filter((u) => (u.estatus_empleado || 'inactivo') === 'inactivo').length;
-        const suspendidos = usuarios.filter((u) => (u.estatus_empleado || 'suspendido') === 'suspendido').length;
+        const inactivos = usuarios.filter((u) => u.estatus_empleado === 'inactivo').length;
+        const suspendidos = usuarios.filter((u) => u.estatus_empleado === 'suspendido').length;
         const admins = usuarios.filter((u) => u.rol === 'admin').length;
         const gerentes = usuarios.filter((u) => u.rol === 'gerente').length;
         const estandar = usuarios.filter((u) => u.rol === 'usuario').length;
@@ -221,11 +221,11 @@ function Usuarios() {
 
         if (modalMode === 'CREATE') {
             if (!contrasena) return showMessage('error', 'La contraseña inicial es obligatoria.');
-            if (contrasena.length < 6) return showMessage('error', 'La contraseña debe tener al menos 6 caracteres.');
+            if (contrasena.trim().length < 8) return showMessage('error', 'La contraseña debe tener al menos 8 caracteres.');
             if (contrasena !== confirmarContrasena) return showMessage('error', 'Las contraseñas no coinciden.');
         } else if (modalMode === 'EDIT' && contrasena) {
-            if (contrasena.length < 6) return showMessage('error', 'La nueva contraseña debe tener al menos 6 caracteres.');
-            if (contrasena !== confirmarContrasena) return showMessage('Las contraseñas no coinciden.');
+            if (contrasena.trim().length < 8) return showMessage('error', 'La nueva contraseña debe tener al menos 8 caracteres.');
+            if (contrasena !== confirmarContrasena) return showMessage('error', 'Las contraseñas no coinciden.');
         }
 
         setActionLoading(true);
@@ -233,9 +233,9 @@ function Usuarios() {
         const payload = {
             nombre: nombre.trim(),
             correo: correo.trim().toLowerCase(),
-            rol,
             id_departamento: idDepartamento ? Number(idDepartamento) : null,
         };
+        if (!(modalMode === 'EDIT' && isEditingSelf)) payload.rol = rol;
         if (modalMode === 'EDIT' && !isEditingSelf) payload.estatus_empleado = estatusEmpleado;
         if (contrasena) payload.contrasena = contrasena;
 
@@ -258,7 +258,11 @@ function Usuarios() {
         }
     };
 
-    const handleOpenDelete = (user) => { setUserToDelete(user); setDeleteModalOpen(true); };
+    const handleOpenDelete = (user) => {
+        showMessage('', '');
+        setUserToDelete(user);
+        setDeleteModalOpen(true);
+    };
     const handleOpenDetail = (user) => { setDetailUser(user); };
 
     const handleConfirmDelete = async () => {
@@ -295,12 +299,14 @@ function Usuarios() {
                 const status = err.response?.status;
                 const serverError = err.response?.data?.error;
                 const errorText = typeof serverError === 'string' ? serverError : '';
-                let message = 'Error al cargar los usuarios';
+                let message = 'Error al eliminar el usuario.';
 
                 if (!err.response) {
                     message = 'No se pudo conectar con el servidor. Verifica tu conexión a internet.';
                 } else if (errorText.includes('getaddrinfo')) {
                     message = 'El servidor no pudo conectar con un servicio externo. Inténtalo más tarde.';
+                } else if (errorText) {
+                    message = errorText;
                 }
                 if (isAdmin) {
                     message += ` [${status ?? err.code} | ${errorText || err.message}]`;
@@ -897,8 +903,16 @@ function Usuarios() {
                                     </div>
 
                                     <div className="usr-form__group">
-                                        <label>Rol de Seguridad *</label>
-                                        <select value={rol} onChange={(e) => setRol(e.target.value)} required>
+                                        <label>
+                                            Rol de Seguridad *
+                                            {isEditingSelf && <span className="usr-form__hint"> (no puedes cambiar tu propio rol)</span>}
+                                        </label>
+                                        <select
+                                            value={rol}
+                                            onChange={(e) => setRol(e.target.value)}
+                                            disabled={isEditingSelf}
+                                            required
+                                        >
                                             <option value="usuario">Usuario Estándar</option>
                                             <option value="gerente">Gerente</option>
                                             <option value="admin">Administrador</option>
@@ -907,7 +921,7 @@ function Usuarios() {
 
                                     <div className="usr-form__group usr-form__group">
                                         <label>Empresa Asignada</label>
-                                        <select value={idEmpresa} onChange={(e) => handleEmpresaChange(e.target.value)} required>
+                                        <select value={idEmpresa} onChange={(e) => handleEmpresaChange(e.target.value)}>
                                             <option value="">-- Sin Empresa Asignada --</option>
                                             {empresas.map((d) => (
                                                 <option key={d.id_empresa} value={String(d.id_empresa)}>
@@ -919,7 +933,7 @@ function Usuarios() {
 
                                     <div className="usr-form__group usr-form__group">
                                         <label>Departamento Asignado</label>
-                                        <select value={idDepartamento} onChange={(e) => handleDepartamentoChange(e.target.value)} required>
+                                        <select value={idDepartamento} onChange={(e) => handleDepartamentoChange(e.target.value)}>
                                             <option value="">-- Sin Departamento Asignado --</option>
                                             {departamentoFilter.map((d) => (
                                                 <option key={d.id_departamento} value={String(d.id_departamento)}>
@@ -952,7 +966,7 @@ function Usuarios() {
                                         <div className="usr-pass">
                                             <input
                                                 type={mostrarContrasena ? 'text' : 'password'}
-                                                placeholder={modalMode === 'CREATE' ? 'Mínimo 6 caracteres' : 'Dejar en blanco para mantener'}
+                                                placeholder={modalMode === 'CREATE' ? 'Mínimo 8 caracteres' : 'Dejar en blanco para mantener'}
                                                 value={contrasena}
                                                 onChange={(e) => setContrasena(e.target.value)}
                                             />
@@ -1069,6 +1083,7 @@ function Usuarios() {
                             </div>
 
                             <h3 className="usr-modal__title">¿Eliminar este usuario?</h3>
+                            {alerta}
                             <p className="usr-modal__sub">
                                 Esta acción eliminará permanentemente a:<br />
                                 <strong className="usr-highlight">{userToDelete.nombre}</strong> ({userToDelete.correo}).
