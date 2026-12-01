@@ -102,27 +102,60 @@ export async function getAll(req, res) {
     const { sin_factura } = req.query;
     let query = `
       SELECT c.*, p.nombre AS proveedor, e.nombre AS empresa,
-             (f.id_compra IS NOT NULL) AS tiene_factura,
-             (
-               SELECT STRING_AGG(DISTINCT d.nombre, ', ' ORDER BY d.nombre)
-               FROM DETALLE_COMPRA dc
-               JOIN DEPARTAMENTO d ON dc.id_departamento = d.id_departamento
-               WHERE dc.id_compra = c.id_compra
-             ) AS departamento
+             dc_agg.departamento,
+             COALESCE(dc_agg.total_comprado, 0)::int AS total_comprado,
+             COALESCE(dc_agg.total_recibido, 0)::int AS total_recibido,
+             COALESCE(dc_agg.recepcion_completa, FALSE) AS recepcion_completa,
+             COALESCE(dc_agg.estado_recepcion, 'PENDIENTE') AS estado_recepcion,
+             (fac_agg.id_compra IS NOT NULL) AS tiene_factura,
+             COALESCE(fac_agg.facturas_count, 0)::int AS facturas_count,
+             fac_agg.factura_id,
+             fac_agg.factura_folio,
+             fac_agg.factura_uuid,
+             fac_agg.factura_estado,
+             fac_agg.factura_metodo_pago,
+             COALESCE(fac_agg.factura_tiene_pdf, FALSE) AS factura_tiene_pdf,
+             COALESCE(fac_agg.factura_tiene_xml, FALSE) AS factura_tiene_xml
       FROM COMPRA c
       JOIN PROVEEDOR p ON c.id_proveedor = p.id_proveedor
       JOIN EMPRESA   e ON c.id_empresa   = e.id_empresa
       LEFT JOIN (
-        SELECT DISTINCT id_compra FROM FACTURA WHERE id_compra IS NOT NULL
-      ) f ON c.id_compra = f.id_compra
+        SELECT dc.id_compra,
+               STRING_AGG(DISTINCT d.nombre, ', ' ORDER BY d.nombre) AS departamento,
+               COALESCE(SUM(dc.cantidad), 0) AS total_comprado,
+               COALESCE(SUM(COALESCE(dc.recibidos, 0)), 0) AS total_recibido,
+               BOOL_AND(COALESCE(dc.recibidos, 0) >= dc.cantidad) AS recepcion_completa,
+               CASE
+                 WHEN BOOL_AND(COALESCE(dc.recibidos, 0) >= dc.cantidad) THEN 'COMPLETO'
+                 WHEN COALESCE(SUM(COALESCE(dc.recibidos, 0)), 0) > 0 THEN 'PARCIAL'
+                 ELSE 'PENDIENTE'
+               END AS estado_recepcion
+        FROM DETALLE_COMPRA dc
+        LEFT JOIN DEPARTAMENTO d ON dc.id_departamento = d.id_departamento
+        GROUP BY dc.id_compra
+      ) dc_agg ON dc_agg.id_compra = c.id_compra
+      LEFT JOIN (
+        SELECT f.id_compra,
+               COUNT(*) AS facturas_count,
+               (ARRAY_AGG(f.id_factura ORDER BY f.fecha_emision DESC NULLS LAST, f.id_factura DESC))[1] AS factura_id,
+               (ARRAY_AGG(f.folio ORDER BY f.fecha_emision DESC NULLS LAST, f.id_factura DESC))[1] AS factura_folio,
+               (ARRAY_AGG(f.uuid_fiscal ORDER BY f.fecha_emision DESC NULLS LAST, f.id_factura DESC))[1] AS factura_uuid,
+               (ARRAY_AGG(f.estado ORDER BY f.fecha_emision DESC NULLS LAST, f.id_factura DESC))[1] AS factura_estado,
+               (ARRAY_AGG(f.metodo_pago ORDER BY f.fecha_emision DESC NULLS LAST, f.id_factura DESC))[1] AS factura_metodo_pago,
+               BOOL_OR(f.archivo_url IS NOT NULL) AS factura_tiene_pdf,
+               BOOL_OR(f.archivo_xml_url IS NOT NULL) AS factura_tiene_xml
+        FROM FACTURA f
+        WHERE f.id_compra IS NOT NULL
+        GROUP BY f.id_compra
+      ) fac_agg ON fac_agg.id_compra = c.id_compra
     `;
     const params = [];
 
     if (sin_factura === 'true' || sin_factura === '1') {
-      query += ` WHERE f.id_compra IS NULL`;
+      query += ` WHERE fac_agg.id_compra IS NULL`;
     }
 
-    query += ` ORDER BY c.fecha_compra DESC`;
+    query += ` ORDER BY c.fecha_compra DESC, c.id_compra DESC`;
 
     const { rows } = await pool.query(query, params);
     res.json(rows);
@@ -158,7 +191,38 @@ export async function getById(req, res) {
        WHERE dc.id_compra = $1`,
       [req.params.id]
     );
-    res.json({ ...compra, detalle });
+
+    const { rows: facturas } = await pool.query(
+      `SELECT f.id_factura, f.uuid_fiscal, f.folio, f.fecha_emision,
+              f.monto_subtotal, f.monto_iva, f.metodo_pago, f.estado,
+              (f.archivo_url IS NOT NULL) AS tiene_pdf,
+              (f.archivo_xml_url IS NOT NULL) AS tiene_xml,
+              COALESCE(df.pagado, 0)::numeric(10,2) AS pagado
+       FROM FACTURA f
+       LEFT JOIN (
+         SELECT id_factura, SUM(monto_pago) AS pagado
+         FROM DETALLES_FACTURA
+         GROUP BY id_factura
+       ) df ON df.id_factura = f.id_factura
+       WHERE f.id_compra = $1
+       ORDER BY f.fecha_emision DESC NULLS LAST, f.id_factura DESC`,
+      [req.params.id]
+    );
+
+    const totalComprado = detalle.reduce((acc, d) => acc + (Number(d.cantidad) || 0), 0);
+    const totalRecibido = detalle.reduce((acc, d) => acc + (Number(d.recibidos) || 0), 0);
+    const recepcionCompleta = detalle.length > 0 && detalle.every((d) => (Number(d.recibidos) || 0) >= (Number(d.cantidad) || 0));
+    const estadoRecepcion = recepcionCompleta ? 'COMPLETO' : totalRecibido > 0 ? 'PARCIAL' : 'PENDIENTE';
+
+    res.json({
+      ...compra,
+      detalle,
+      facturas,
+      total_comprado: totalComprado,
+      total_recibido: totalRecibido,
+      recepcion_completa: recepcionCompleta,
+      estado_recepcion: estadoRecepcion,
+    });
   } catch (err) { return enviarErrorInterno(res, err, 'compra.getById'); }
 }
 

@@ -97,6 +97,88 @@ export async function getAlertas(req, res) {
   } catch (err) { enviarErrorServidor(res, err, 'getAlertas'); }
 }
 
+// GET /api/inventario/:id/facturas — Historial de compras y facturas de un equipo en inventario
+export async function getFacturas(req, res) {
+  if (!esEnteroPositivo(req.params.id)) {
+    return res.status(400).json({ error: 'ID de inventario inválido' });
+  }
+
+  try {
+    const { rows: invRows } = await pool.query(`
+      SELECT i.*, pr.nombre AS producto, pr.marca, pr.modelo,
+             d.nombre AS departamento, e.nombre AS empresa
+      FROM INVENTARIO i
+      JOIN PRODUCTO pr ON pr.id_producto = i.id_producto
+      JOIN DEPARTAMENTO d ON d.id_departamento = i.id_departamento
+      JOIN EMPRESA e ON e.id_empresa = d.id_empresa
+      WHERE i.id_inventario = $1
+    `, [Number(req.params.id)]);
+
+    const inv = invRows[0];
+    if (!inv) {
+      return res.status(404).json({ error: 'Registro de inventario no encontrado' });
+    }
+
+    const rol = req.usuario?.rol;
+    const departamentoUsuario = Number(req.usuario?.id_departamento) || 0;
+    const puedeVer =
+      rol === 'admin' ||
+      rol === 'gerente' ||
+      departamentoUsuario === DEPARTAMENTO_SISTEMAS ||
+      Number(inv.id_departamento) === departamentoUsuario;
+
+    if (!puedeVer) {
+      return res.status(403).json({ error: 'No tienes permisos para consultar las facturas de este equipo' });
+    }
+
+    const { rows: historial } = await pool.query(`
+      SELECT c.id_compra,
+             c.fecha_compra,
+             c.total AS total_compra,
+             p.nombre AS proveedor,
+             e.nombre AS empresa,
+             d.nombre AS departamento_compra,
+             dc.cantidad,
+             COALESCE(dc.recibidos, 0)::int AS recibidos,
+             dc.precio_unitario,
+             CASE
+               WHEN COALESCE(dc.recibidos, 0) >= dc.cantidad THEN 'COMPLETO'
+               WHEN COALESCE(dc.recibidos, 0) > 0 THEN 'PARCIAL'
+               ELSE 'PENDIENTE'
+             END AS estado_recepcion,
+             f.id_factura,
+             f.folio,
+             f.uuid_fiscal,
+             f.fecha_emision,
+             f.metodo_pago,
+             f.estado AS estado_factura,
+             f.monto_subtotal,
+             f.monto_iva,
+             (f.archivo_url IS NOT NULL) AS tiene_pdf,
+             (f.archivo_xml_url IS NOT NULL) AS tiene_xml,
+             COALESCE(df.pagado, 0)::numeric(10,2) AS pagado
+      FROM DETALLE_COMPRA dc
+      JOIN COMPRA c ON c.id_compra = dc.id_compra
+      JOIN PROVEEDOR p ON p.id_proveedor = c.id_proveedor
+      JOIN EMPRESA e ON e.id_empresa = c.id_empresa
+      LEFT JOIN DEPARTAMENTO d ON d.id_departamento = dc.id_departamento
+      LEFT JOIN FACTURA f ON f.id_compra = c.id_compra
+      LEFT JOIN (
+        SELECT id_factura, SUM(monto_pago) AS pagado
+        FROM DETALLES_FACTURA
+        GROUP BY id_factura
+      ) df ON df.id_factura = f.id_factura
+      WHERE dc.id_producto = $1
+        AND ($2::int IS NULL OR dc.id_departamento = $2 OR dc.id_departamento IS NULL)
+      ORDER BY c.fecha_compra DESC, c.id_compra DESC, f.id_factura DESC NULLS LAST
+    `, [inv.id_producto, inv.id_departamento]);
+
+    res.json({ inventario: inv, historial });
+  } catch (err) {
+    return enviarErrorServidor(res, err, 'getFacturas');
+  }
+}
+
 export async function update(req, res) {
   const { cantidad_disponible, cantidad_minima, id_producto, id_departamento } = req.body;
   try {

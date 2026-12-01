@@ -13,11 +13,19 @@ const esFlagActivo = (v) => v === true || v === 'true' || v === '1';
 export async function getAll(req, res) {
   try {
     const { rows } = await pool.query(`
-      SELECT f.*, c.fecha_compra, e.nombre AS empresa, p.nombre AS proveedor, f.estado
+      SELECT f.*, c.fecha_compra, e.nombre AS empresa, p.nombre AS proveedor, f.estado,
+             prod.productos
       FROM FACTURA f
       JOIN COMPRA    c ON f.id_compra    = c.id_compra
       JOIN EMPRESA   e ON c.id_empresa   = e.id_empresa
       JOIN PROVEEDOR p ON c.id_proveedor = p.id_proveedor
+      LEFT JOIN (
+        SELECT dc.id_compra,
+               STRING_AGG(DISTINCT CONCAT_WS(' ', pr.nombre, pr.marca, pr.modelo), ', ' ORDER BY CONCAT_WS(' ', pr.nombre, pr.marca, pr.modelo)) AS productos
+        FROM DETALLE_COMPRA dc
+        JOIN PRODUCTO pr ON pr.id_producto = dc.id_producto
+        GROUP BY dc.id_compra
+      ) prod ON prod.id_compra = f.id_compra
       ORDER BY f.fecha_emision DESC, f.id_factura DESC
     `);
     res.json(rows);
@@ -26,27 +34,37 @@ export async function getAll(req, res) {
   }
 }
 
-// GET /api/facturas/buscar?uuid=&empresa=&rfc=&desde=&hasta=
+// GET /api/facturas/buscar?uuid=&folio=&producto=&empresa=&rfc=&desde=&hasta=
 export async function buscar(req, res) {
-  const { uuid, empresa, rfc, desde, hasta } = req.query;
+  const { uuid, folio, producto, empresa, rfc, desde, hasta } = req.query;
   const conditions = [];
   const vals = [];
   let i = 1;
 
-  if (uuid)    { conditions.push(`f.uuid_fiscal::text ILIKE $${i++}`); vals.push(`%${uuid}%`); }
-  if (rfc)     { conditions.push(`(f.rfc_emisor ILIKE $${i} OR f.rfc_receptor ILIKE $${i++})`); vals.push(`%${rfc}%`); }
-  if (empresa) { conditions.push(`e.nombre ILIKE $${i++}`); vals.push(`%${empresa}%`); }
-  if (desde)   { conditions.push(`f.fecha_emision >= $${i++}`); vals.push(desde); }
-  if (hasta)   { conditions.push(`f.fecha_emision <= $${i++}`); vals.push(hasta); }
+  if (uuid)     { conditions.push(`(f.uuid_fiscal::text ILIKE $${i} OR COALESCE(f.folio, '') ILIKE $${i++})`); vals.push(`%${uuid}%`); }
+  if (folio)    { conditions.push(`COALESCE(f.folio, '') ILIKE $${i++}`); vals.push(`%${folio}%`); }
+  if (producto) { conditions.push(`COALESCE(prod.productos, '') ILIKE $${i++}`); vals.push(`%${producto}%`); }
+  if (rfc)      { conditions.push(`(f.rfc_emisor ILIKE $${i} OR f.rfc_receptor ILIKE $${i++})`); vals.push(`%${rfc}%`); }
+  if (empresa)  { conditions.push(`e.nombre ILIKE $${i++}`); vals.push(`%${empresa}%`); }
+  if (desde)    { conditions.push(`f.fecha_emision >= $${i++}`); vals.push(desde); }
+  if (hasta)    { conditions.push(`f.fecha_emision <= $${i++}`); vals.push(hasta); }
 
   const where = conditions.length ? 'WHERE ' + conditions.join(' AND ') : '';
   try {
     const { rows } = await pool.query(`
-      SELECT f.*, c.fecha_compra, e.nombre AS empresa, p.nombre AS proveedor
+      SELECT f.*, c.fecha_compra, e.nombre AS empresa, p.nombre AS proveedor,
+             prod.productos
       FROM FACTURA f
       JOIN COMPRA    c ON f.id_compra    = c.id_compra
       JOIN EMPRESA   e ON c.id_empresa   = e.id_empresa
       JOIN PROVEEDOR p ON c.id_proveedor = p.id_proveedor
+      LEFT JOIN (
+        SELECT dc.id_compra,
+               STRING_AGG(DISTINCT CONCAT_WS(' ', pr.nombre, pr.marca, pr.modelo), ', ' ORDER BY CONCAT_WS(' ', pr.nombre, pr.marca, pr.modelo)) AS productos
+        FROM DETALLE_COMPRA dc
+        JOIN PRODUCTO pr ON pr.id_producto = dc.id_producto
+        GROUP BY dc.id_compra
+      ) prod ON prod.id_compra = f.id_compra
       ${where}
       ORDER BY f.fecha_emision DESC, f.id_factura DESC
     `, vals);
@@ -115,6 +133,7 @@ export async function create(req, res) {
   const {
     id_compra,
     uuid_fiscal,
+    folio,
     rfc_emisor,
     rfc_receptor,
     fecha_emision,
@@ -123,6 +142,9 @@ export async function create(req, res) {
     metodo_pago,
     uso_cfdi,
   } = req.body;
+  const folioNormalizado = folio != null && String(folio).trim() !== ''
+    ? String(folio).trim().slice(0, 50)
+    : null;
 
   // Validación de montos: el total (subtotal + IVA) debe ser mayor a cero.
   const subtotal = monto_subtotal === '' || monto_subtotal == null ? 0 : Number(monto_subtotal);
@@ -172,13 +194,14 @@ export async function create(req, res) {
     // 3. Insertar registro en la base de datos
     const { rows } = await pool.query(`
       INSERT INTO FACTURA
-        (id_compra, uuid_fiscal, rfc_emisor, rfc_receptor,
+        (id_compra, uuid_fiscal, folio, rfc_emisor, rfc_receptor,
          fecha_emision, monto_subtotal, monto_iva, metodo_pago, uso_cfdi, archivo_url, archivo_xml_url, estado)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
       RETURNING *
     `, [
       Number(id_compra),
       uuid_fiscal,
+      folioNormalizado,
       rfc_emisor ? rfc_emisor.toUpperCase() : null,
       rfc_receptor ? rfc_receptor.toUpperCase() : null,
       fecha_emision || new Date(),
@@ -193,11 +216,18 @@ export async function create(req, res) {
 
     // 4. Obtener la factura con las relaciones cargadas
     const { rows: enriched } = await pool.query(`
-      SELECT f.*, c.fecha_compra, e.nombre AS empresa, p.nombre AS proveedor
+      SELECT f.*, c.fecha_compra, e.nombre AS empresa, p.nombre AS proveedor, prod.productos
       FROM FACTURA f
       JOIN COMPRA    c ON f.id_compra    = c.id_compra
       JOIN EMPRESA   e ON c.id_empresa   = e.id_empresa
       JOIN PROVEEDOR p ON c.id_proveedor = p.id_proveedor
+      LEFT JOIN (
+        SELECT dc.id_compra,
+               STRING_AGG(DISTINCT CONCAT_WS(' ', pr.nombre, pr.marca, pr.modelo), ', ' ORDER BY CONCAT_WS(' ', pr.nombre, pr.marca, pr.modelo)) AS productos
+        FROM DETALLE_COMPRA dc
+        JOIN PRODUCTO pr ON pr.id_producto = dc.id_producto
+        GROUP BY dc.id_compra
+      ) prod ON prod.id_compra = f.id_compra
       WHERE f.id_factura = $1
     `, [rows[0].id_factura]);
 
@@ -232,6 +262,7 @@ export async function update(req, res) {
     const {
       id_compra,
       uuid_fiscal,
+      folio,
       rfc_emisor,
       rfc_receptor,
       fecha_emision,
@@ -310,6 +341,9 @@ export async function update(req, res) {
       archivo_xml_url = null;
     }
 
+    const folioFinal = folio === undefined
+      ? existing.folio
+      : (folio != null && String(folio).trim() !== '' ? String(folio).trim().slice(0, 50) : null);
     const rfcEmisorFinal = rfc_emisor === undefined
       ? existing.rfc_emisor
       : (rfc_emisor ? rfc_emisor.trim().toUpperCase() : null);
@@ -323,21 +357,23 @@ export async function update(req, res) {
       UPDATE FACTURA
       SET id_compra = $1,
           uuid_fiscal = $2,
-          rfc_emisor = $3,
-          rfc_receptor = $4,
-          fecha_emision = $5,
-          monto_subtotal = $6,
-          monto_iva = $7,
-          metodo_pago = $8,
-          uso_cfdi = $9,
-          archivo_url = $10,
-          archivo_xml_url = $11,
-          estado = $12
-      WHERE id_factura = $13
+          folio = $3,
+          rfc_emisor = $4,
+          rfc_receptor = $5,
+          fecha_emision = $6,
+          monto_subtotal = $7,
+          monto_iva = $8,
+          metodo_pago = $9,
+          uso_cfdi = $10,
+          archivo_url = $11,
+          archivo_xml_url = $12,
+          estado = $13
+      WHERE id_factura = $14
       RETURNING *
     `, [
       compraFinal,
       uuidFinal,
+      folioFinal,
       rfcEmisorFinal,
       rfcReceptorFinal,
       fechaEmisionFinal,
