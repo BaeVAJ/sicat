@@ -111,7 +111,6 @@ function RespaldoBD() {
   return (
     <Layout>
       <div className="rbd-container">
-        {/* ── Header estándar SICAT ── */}
         <header className="rbd-header">
           <div>
             <h1 className="rbd-header__title">
@@ -191,12 +190,10 @@ function RespaldoBD() {
               aria-label="Cerrar alerta"
               onClick={() => showMessage('', '')}
             >
-              ✕
+              &times;
             </button>
           </div>
         )}
-
-        {/* ── KPIs estilo SICAT ── */}
         <section className="rbd-kpis" aria-label="Resumen de la base de datos">
           <div className="rbd-kpi">
             <div className="rbd-kpi__icon-box rbd-kpi__icon-box--cyan" aria-hidden="true">
@@ -337,7 +334,7 @@ function RespaldoBD() {
           <div className="rbd-note-card">
             <h2 className="rbd-note-card__title">Supabase Storage</h2>
             <p className="rbd-note-card__text">
-              Los PDF y XML de facturas viven en el bucket de Storage (PostgreSQL solo guarda sus URLs);
+              Los PDF y XML de facturas viven en el bucket de Storage (PostgreSQL solo guarda sus URLs),
               al cambiar de proveedor respalda también ese bucket.
             </p>
           </div>
@@ -356,8 +353,6 @@ function RespaldoBD() {
             <pre className="rbd-code">{COMANDO_RESTAURACION}</pre>
           </div>
         </section>
-
-        {/* ── Tabla principal estilo SICAT ── */}
         <section className="rbd-table-wrap">
           <div className="rbd-table-meta">
             <span>
@@ -410,10 +405,7 @@ function RespaldoBD() {
               </table>
             </div>
           )}
-        </section>
-
-        {/* ── Franja inferior compacta de notas operativas ── */}
-        
+        </section>  
       </div>
     </Layout>
   );
