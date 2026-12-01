@@ -5,6 +5,7 @@ import RutaProtegida from './components/RutaProtegida';
 
 import Login from './components/Login/Login.jsx';
 import FoFPage from './components/404Page/ErrorSVG.jsx';
+import LoadingPage from './components/LoadingPage/loadingPage.jsx';
 
 const Inicio = lazy(() => import('./components/inicio/Inicio.jsx'));
 const CrearTicket = lazy(() => import('./components/Ticket/CrearTicket/CrearTicket.jsx'));
@@ -21,14 +22,17 @@ const Inventario = lazy(() => import('./components/Operaciones/Inventario/Invent
 const Asignaciones = lazy(() => import('./components/Operaciones/Asignaciones/Asignaciones.jsx'));
 const SolicitarMaterial = lazy(() => import('./components/Operaciones/SolicitarMaterial/SolicitarMaterial.jsx'));
 const VerPedidos = lazy(() => import('./components/Asignaciones/verAsignaciones.jsx'));
+const RespaldoBD = lazy(() => import('./components/RespaldoBD/RespaldoBD.jsx'));
+
+
 
 function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
-        <Suspense fallback={<div>Cargando página...</div>}>
+        <Suspense fallback={<LoadingPage />}>
           <Routes>
-            <Route path="/" element={<Navigate to="/Login" replace />} />
+            <Route path="/" element={<Navigate to="/Inicio" replace />} />
             <Route path="/Login" element={<Login />} />
             <Route path="/404" element={<FoFPage />} />
 
@@ -107,6 +111,11 @@ function App() {
             <Route path="/asignaciones" element={
               <RutaProtegida rolesPermitidos={['admin', 'gerente']}>
                 <Asignaciones />
+              </RutaProtegida>
+            } />
+            <Route path="/respaldos" element={
+              <RutaProtegida rolesPermitidos={['admin']} departamentosPermitidos={[1]}>
+                <RespaldoBD />
               </RutaProtegida>
             } />
 
