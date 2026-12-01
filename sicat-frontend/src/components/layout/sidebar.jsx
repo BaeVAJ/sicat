@@ -7,6 +7,18 @@ import './sidebar.css';
 
 // ── SVG Icons (Lucide-style) ──
 const icons = {
+    database: (
+        <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <g stroke-width="0" />
+            <g stroke-linecap="round" stroke-linejoin="round" />
+            <g stroke="currentColor" stroke-width="1.5">
+                <path d="M4 18V6m16 6v6" stroke-linecap="round" />
+                <path d="M12 10c4.418 0 8-1.79 8-4s-3.582-4-8-4-8 1.79-8 4 3.582 4 8 4Z" />
+                <path d="M20 12c0 2.21-3.582 4-8 4s-8-1.79-8-4" stroke-linecap="round" />
+                <path d="M20 18c0 2.21-3.582 4-8 4s-8-1.79-8-4" />
+            </g>
+        </svg>
+    ),
     dashboard: (
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <rect x="3" y="3" width="7" height="7" rx="1" />
@@ -113,11 +125,11 @@ const icons = {
             <rect x="14" y="14" width="7" height="7" rx="1" />
         </svg>
     ),
-    eye:(
+    eye: (
         <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <g strokeWidth="0"/>
-            <g strokeLinecap="round" strokeLinejoin="round"/>
-            <path fillRule="evenodd" clipRule="evenodd" d="M12 5.25c-2.774 0-5.203 1.661-6.872 3.198a20.4 20.4 0 0 0-2.55 2.852 12 12 0 0 0-.185.259l-.01.016-.004.004-.274.434.273.406.001.002.003.004.011.016a7 7 0 0 0 .184.26 20.4 20.4 0 0 0 2.55 2.851C6.797 17.089 9.226 18.75 12 18.75s5.203-1.661 6.872-3.198a20.4 20.4 0 0 0 2.55-2.852 12 12 0 0 0 .185-.259l.01-.016.004-.004.001-.002.282-.419-.282-.42h-.001l-.003-.005-.01-.016a7 7 0 0 0-.185-.26 20.4 20.4 0 0 0-2.55-2.851C17.202 6.911 14.773 5.25 12 5.25m-7.71 7.216A18 18 0 0 1 3.926 12q.148-.198.364-.466a19 19 0 0 1 1.854-1.982C7.733 8.089 9.804 6.75 12 6.75s4.268 1.339 5.856 2.802A19 19 0 0 1 20.074 12q-.148.198-.364.466a19 19 0 0 1-1.854 1.982c-1.588 1.463-3.66 2.802-5.856 2.802s-4.267-1.339-5.856-2.802a19 19 0 0 1-1.854-1.982M14.25 12a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0m1.5 0a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0" fill="currentColor"/>
+            <g strokeWidth="0" />
+            <g strokeLinecap="round" strokeLinejoin="round" />
+            <path fillRule="evenodd" clipRule="evenodd" d="M12 5.25c-2.774 0-5.203 1.661-6.872 3.198a20.4 20.4 0 0 0-2.55 2.852 12 12 0 0 0-.185.259l-.01.016-.004.004-.274.434.273.406.001.002.003.004.011.016a7 7 0 0 0 .184.26 20.4 20.4 0 0 0 2.55 2.851C6.797 17.089 9.226 18.75 12 18.75s5.203-1.661 6.872-3.198a20.4 20.4 0 0 0 2.55-2.852 12 12 0 0 0 .185-.259l.01-.016.004-.004.001-.002.282-.419-.282-.42h-.001l-.003-.005-.01-.016a7 7 0 0 0-.185-.26 20.4 20.4 0 0 0-2.55-2.851C17.202 6.911 14.773 5.25 12 5.25m-7.71 7.216A18 18 0 0 1 3.926 12q.148-.198.364-.466a19 19 0 0 1 1.854-1.982C7.733 8.089 9.804 6.75 12 6.75s4.268 1.339 5.856 2.802A19 19 0 0 1 20.074 12q-.148.198-.364.466a19 19 0 0 1-1.854 1.982c-1.588 1.463-3.66 2.802-5.856 2.802s-4.267-1.339-5.856-2.802a19 19 0 0 1-1.854-1.982M14.25 12a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0m1.5 0a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0" fill="currentColor" />
         </svg>
 
     )
@@ -159,7 +171,7 @@ const grupos = [
         enlaces: [
             { to: '/compras', label: 'Compras', icon: 'cart', roles: ['admin', 'gerente'], incluirDepartamentos: [1] },
             { to: '/inventario', label: 'Inventario', icon: 'warehouse', roles: ['admin', 'gerente', 'usuario'], incluirDepartamentos: [1] },
-            { to: '/solicitar-material', label: 'Solicitar material', icon: 'plus', roles: ['admin', 'gerente', 'usuario']},
+            { to: '/solicitar-material', label: 'Solicitar material', icon: 'plus', roles: ['admin', 'gerente', 'usuario'] },
             { to: '/asignaciones', label: 'Asignaciones', icon: 'assign', roles: ['admin', 'gerente'], incluirDepartamentos: [1] },
             { to: '/ver-pedidos', label: 'Ver Pedidos', icon: 'eye', roles: ['admin', 'gerente', 'usuario'] },
         ],
@@ -188,6 +200,14 @@ const grupos = [
         enlaces: [
             { to: '/usuarios', label: 'Usuarios', icon: 'user', roles: ['admin', 'gerente'] },
         ],
+    },
+    {
+        label: 'Base de datos',
+        icon: 'database',
+        roles: ['admin'],
+        enlaces: [
+            { to: '/respalos', label: 'Base de datos', icon: 'database', roles: ['admin'], incluirDepartamentos: [1] }
+        ]
     },
 ];
 
@@ -313,7 +333,7 @@ function Sidebar() {
                     <div className="sidebar__brand-icon" />
                     <div className="sidebar__brand-text">
                         <span className="sidebar__brand-name">SICAT</span>
-                        
+
                     </div>
                 </div>
 
