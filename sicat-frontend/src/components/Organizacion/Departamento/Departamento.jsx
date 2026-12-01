@@ -51,7 +51,7 @@ function Departamento() {
     const [deptoToDelete, setDeptoToDelete] = useState(null);
 
     const [sort, setSort] = useState({ key: 'id_departamento', dir: 'desc' });
-    const [message, setMessage] = useState('');
+    const [message, setMessage] = useState({ type: '', text: '' });
 
     const showMessage = useCallback((type, text) => {
         setMessage({ type, text});
@@ -72,12 +72,14 @@ function Departamento() {
             const serverError = err.response?.data?.error;
             const errorText = typeof serverError === 'string' ? serverError : '';
 
-            let message = 'Error al cargar los departamentos';
+            let message = 'Error al cargar los departamentos.';
 
             if (!err.response) {
                 message = 'No se pudo conectar con el servidor. Verifica tu conexión a internet.';
             } else if (errorText.includes('getaddrinfo')) {
                 message = 'El servidor no pudo conectar con un servicio externo. Inténtalo más tarde.';
+            } else if (errorText) {
+                message = errorText;
             }
             if (isAdmin) {
                 message += ` [${status ?? err.code} | ${errorText || err.message}]`;
@@ -173,6 +175,8 @@ function Departamento() {
                 message = 'No se pudo conectar con el servidor. Verifica tu conexión a internet.';
             } else if (errorText.includes('getaddrinfo')) {
                 message = 'El servidor no pudo conectar con un servicio externo. Inténtalo más tarde.';
+            } else if (errorText) {
+                message = errorText;
             }
             if (isAdmin) {
                 message += ` [${status ?? err.code} | ${errorText || err.message}]`;
@@ -186,6 +190,7 @@ function Departamento() {
 
     // Abrir modal de eliminación
     const handleOpenDelete = (depto) => {
+        showMessage('', '');
         setDeptoToDelete(depto);
         setDeleteModalOpen(true);
     };
@@ -206,16 +211,14 @@ function Departamento() {
             const serverError = err.response?.data?.error;
             const errorText = typeof serverError === 'string' ? serverError : '';
 
-            let message = 'Error al cargar los departamentos';
-
-            if (serverError && serverError.includes('foreign key')) {
-                message = 'No se puede eliminar el departamento. Podría tener usuarios o inventario vinculado.';
-            }
+            let message = 'Error al eliminar el departamento.';
 
             if (!err.response) {
                 message = 'No se pudo conectar con el servidor. Verifica tu conexión a internet.';
             } else if (errorText.includes('getaddrinfo')) {
                 message = 'El servidor no pudo conectar con un servicio externo. Inténtalo más tarde.';
+            } else if (errorText) {
+                message = errorText;
             }
             if (isAdmin) {
                 message += ` [${status ?? err.code} | ${errorText || err.message}]`;
@@ -248,7 +251,11 @@ function Departamento() {
             case 'nombre':
                 return normalizar(item.nombre);
             case 'empresa':
-                return normalizar(item.empresa?.nombre || empresaMap[item.id_empresa]?.nombre || '');
+                return normalizar(
+                    typeof item.empresa === 'string'
+                        ? item.empresa
+                        : (item.empresa?.nombre || empresaMap[item.id_empresa]?.nombre || '')
+                );
             default:
                 return item[key] ?? null;
         }
@@ -767,6 +774,7 @@ function Departamento() {
                             </div>
 
                             <form onSubmit={handleSubmit}>
+                                {alerta}
                                 <div className="depto-form-group">
                                     <label className="depto-form-label">Nombre del Departamento *</label>
                                     <input
@@ -775,6 +783,7 @@ function Departamento() {
                                         placeholder="Ej. Tecnologías de la Información, Recursos Humanos..."
                                         value={nombre}
                                         onChange={(e) => setNombre(e.target.value)}
+                                        maxLength={100}
                                         required
                                         autoFocus
                                     />

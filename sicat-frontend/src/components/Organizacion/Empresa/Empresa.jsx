@@ -68,12 +68,14 @@ function VerEmpresa() {
             const serverError = err.response?.data?.error;
             const errorText = typeof serverError === 'string' ? serverError : '';
 
-            let message = 'Error al cargar las empresas';
+            let message = 'Error al cargar las empresas.';
 
             if (!err.response) {
                 message = 'No se pudo conectar con el servidor. Verifica tu conexión a internet.';
             } else if (errorText.includes('getaddrinfo')) {
                 message = 'El servidor no pudo conectar con un servicio externo. Inténtalo más tarde.';
+            } else if (errorText) {
+                message = errorText;
             }
             if (isAdmin) {
                 message += ` [${status ?? err.code} | ${errorText || err.message}]`;
@@ -107,7 +109,7 @@ function VerEmpresa() {
         setModalMode('EDIT');
         setCurrentEmpresa(empresa);
         setNombre(empresa.nombre || '');
-        setRfc(empresa.rfc || '');
+        setRfc((empresa.rfc || '').trim());
         setDireccion(empresa.direccion || '');
         setActiva(empresa.activa ?? true);
         showMessage('','');
@@ -145,7 +147,12 @@ function VerEmpresa() {
     const handleSubmit = async (e) => {
         e.preventDefault();
         if (!nombre.trim()) {
-            showMessage('error', 'El nombre de la empresa es obligatorio,');
+            showMessage('error', 'El nombre de la empresa es obligatorio.');
+            return;
+        }
+        const rfcLimpio = rfc.trim().toUpperCase();
+        if (rfcLimpio && rfcLimpio.length !== 12 && rfcLimpio.length !== 13) {
+            showMessage('error', 'El RFC debe tener 12 o 13 caracteres.');
             return;
         }
 
@@ -154,7 +161,7 @@ function VerEmpresa() {
 
         const payload = {
             nombre: nombre.trim(),
-            rfc: rfc.trim().toUpperCase() || null,
+            rfc: rfcLimpio || null,
             direccion: direccion.trim() || null,
             activa,
         };
@@ -178,12 +185,14 @@ function VerEmpresa() {
             const serverError = err.response?.data?.error;
             const errorText = typeof serverError === 'string' ? serverError : '';
 
-            let message = 'Error al cargar las empresas';
+            let message = modalMode === 'CREATE' ? 'Error al crear la empresa.' : 'Error al actualizar la empresa.';
 
             if (!err.response) {
                 message = 'No se pudo conectar con el servidor. Verifica tu conexión a internet.';
             } else if (errorText.includes('getaddrinfo')) {
                 message = 'El servidor no pudo conectar con un servicio externo. Inténtalo más tarde.';
+            } else if (errorText) {
+                message = errorText;
             }
             if (isAdmin) {
                 message += ` [${status ?? err.code} | ${errorText || err.message}]`;
@@ -217,7 +226,7 @@ function VerEmpresa() {
         try {
             const { data } = await client.put(`/empresas/${empresa.id_empresa}`, {
                 nombre: empresa.nombre,
-                rfc: empresa.rfc,
+                rfc: empresa.rfc ? empresa.rfc.trim() : null,
                 direccion: empresa.direccion,
                 activa: !empresa.activa,
             });
@@ -230,12 +239,14 @@ function VerEmpresa() {
             const serverError = err.response?.data?.error;
             const errorText = typeof serverError === 'string' ? serverError : '';
 
-            let message = 'Error al cargar las empresas';
+            let message = 'Error al cambiar el estado de la empresa.';
 
             if (!err.response) {
                 message = 'No se pudo conectar con el servidor. Verifica tu conexión a internet.';
             } else if (errorText.includes('getaddrinfo')) {
                 message = 'El servidor no pudo conectar con un servicio externo. Inténtalo más tarde.';
+            } else if (errorText) {
+                message = errorText;
             }
             if (isAdmin) {
                 message += ` [${status ?? err.code} | ${errorText || err.message}]`;
@@ -249,6 +260,7 @@ function VerEmpresa() {
 
     // Open Delete confirmation
     const handleOpenDelete = (empresa) => {
+        showMessage('', '');
         setEmpresaToDelete(empresa);
         setDeleteModalOpen(true);
     };
@@ -269,12 +281,14 @@ function VerEmpresa() {
             const serverError = err.response?.data?.error;
             const errorText = typeof serverError === 'string' ? serverError : '';
 
-            let message = 'Error al cargar las empresas';
+            let message = 'Error al eliminar la empresa.';
 
             if (!err.response) {
                 message = 'No se pudo conectar con el servidor. Verifica tu conexión a internet.';
             } else if (errorText.includes('getaddrinfo')) {
                 message = 'El servidor no pudo conectar con un servicio externo. Inténtalo más tarde.';
+            } else if (errorText) {
+                message = errorText;
             }
             if (isAdmin) {
                 message += ` [${status ?? err.code} | ${errorText || err.message}]`;
@@ -289,16 +303,14 @@ function VerEmpresa() {
         switch (key) {
             case 'id_empresa':
                 return item.id_empresa;
-            case 'empresa':
-                return normalizar(item.empresa);
+            case 'nombre':
+                return normalizar(item.nombre);
             case 'rfc':
                 return normalizar(item.rfc);
             case 'direccion':
                 return normalizar(item.direccion);
-            case 'fecha_limite': {
-                const t = new Date(item.fecha_limite).getTime();
-                return Number.isNaN(t) ? null : t;
-            }
+            case 'estado':
+                return item.activa ? 1 : 0;
             default:
                 return item[key] ?? null;
         }
@@ -504,8 +516,8 @@ function VerEmpresa() {
                             </div>
                             <h3 className="empresa-empty-state__title">No se encontraron empresas</h3>
                             <p className="empresa-empty-state__desc">
-                                {search
-                                    ? 'No hay empresas que coincidan con la búsqueda.'
+                                {search || filterEstado !== 'ALL'
+                                    ? 'No hay empresas que coincidan con la búsqueda o filtro aplicado.'
                                     : 'Aún no hay empresas registradas.'}
                             </p>
                             {usuario?.rol === 'admin' && (
@@ -637,6 +649,7 @@ function VerEmpresa() {
                             </div>
 
                             <form onSubmit={handleSubmit}>
+                                {alerta}
                                 <div className="empresa-form-group">
                                     <label className="empresa-form-label">Nombre de la Empresa</label>
                                     <input
@@ -645,6 +658,7 @@ function VerEmpresa() {
                                         placeholder="Ej. Industrias ABC, S.A. de C.V."
                                         value={nombre}
                                         onChange={(e) => setNombre(e.target.value)}
+                                        maxLength={120}
                                         required
                                         autoFocus
                                     />
@@ -671,7 +685,7 @@ function VerEmpresa() {
                                         placeholder="Calle, Número, Colonia, Ciudad..."
                                         value={direccion}
                                         onChange={(e) => setDireccion(e.target.value)}
-                                        required
+                                        maxLength={255}
                                     />
                                 </div>
                                 <div className="empresa-form-group">
@@ -683,7 +697,6 @@ function VerEmpresa() {
                                             onChange={(e) => setActiva(e.target.checked)}
                                         />
                                         <span>Empresa Activa</span>
-                                        <span>Se requieren todos los campos llenos</span>
                                     </label>
                                 </div>
 

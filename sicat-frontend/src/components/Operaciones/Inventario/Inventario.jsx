@@ -4,7 +4,7 @@ y el inventario no se actualiza, salir y volver a entrar a la cuenta
 */
 
 import { useEffect, useMemo, useState, useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
 import client from '../../../api/client';
 import Layout from '../../layout/Layout';
@@ -32,10 +32,10 @@ function Inventario() {
     const isAdmin = usuario?.rol === 'admin';
     const isSistemas = Number(usuario?.id_departamento) === Number(1);
     const [searchParams] = useSearchParams();
+    const navigate = useNavigate();
 
     const [items, setItems] = useState([]);
     const [loading, setLoading] = useState(true);
-    const [, setError] = useState('');
     const [saving, setSaving] = useState([]);
     const [actionLoading, setActionLoading] = useState(false);
 
@@ -58,9 +58,10 @@ function Inventario() {
     const [orden] = useState('CRITICO');
 
     const isSystems = Number(usuario?.id_departamento) === Number(DEPARTAMENTO_SISTEMAS);
-    const canEdit = isSystems || usuario?.rol === 'gerente' || usuario?.rol === 'admin';
+    const canEdit = usuario?.rol === 'gerente' || usuario?.rol === 'admin';
 
     const [sort, setSort] = useState({ key: 'departamento', dir: 'desc' });
+    const [revertTick, setRevertTick] = useState(0);
 
     const [message, setMessage] = useState({ type: '', text: '' });
 
@@ -68,9 +69,45 @@ function Inventario() {
     const [deleteModalOpen, setDeleteModalOpen] = useState(false);
     const [itemToDelete, setItemToDelete] = useState(null);
 
+    //modal de facturas y compras del equipo
+    const [facturasModal, setFacturasModal] = useState(null);
+    const [facturasLoading, setFacturasLoading] = useState(false);
+    const [facturasError, setFacturasError] = useState('');
+
     const showMessage = useCallback((type, text) => {
         setMessage({ type, text });
     }, []);
+
+    const abrirFacturasEquipo = async (item) => {
+        setFacturasModal({ inventario: item, historial: [] });
+        setFacturasLoading(true);
+        setFacturasError('');
+        try {
+            const { data } = await client.get(`/inventario/${item.id_inventario}/facturas`);
+            setFacturasModal({
+                inventario: data?.inventario || item,
+                historial: Array.isArray(data?.historial) ? data.historial : [],
+            });
+        } catch (err) {
+            setFacturasError(err.response?.data?.error || 'No se pudo cargar el historial de compras y facturas.');
+        } finally {
+            setFacturasLoading(false);
+        }
+    };
+
+    const abrirArchivoFactura = async (idFactura, tipo = 'pdf') => {
+        try {
+            const { data } = await client.get(`/facturas/${idFactura}/url?tipo=${tipo}`);
+            const url = tipo === 'xml' ? (data.xml_url || data.url) : (data.pdf_url || data.url);
+            if (url) {
+                window.open(url, '_blank', 'noopener,noreferrer');
+            } else {
+                setFacturasError(`No se encontró el archivo ${tipo.toUpperCase()} de esta factura.`);
+            }
+        } catch (err) {
+            setFacturasError(err.response?.data?.error || 'No se pudo abrir el archivo de la factura.');
+        }
+    };
 
     useEffect(() => {
         queueMicrotask(loadInventory);
@@ -101,19 +138,21 @@ function Inventario() {
             setEmpresas(Array.isArray(empRes.data) ? empRes.data : []);
             setProductos(Array.isArray(prodRes.data) ? prodRes.data : []);
         } catch (err) {
-            let message = 'No se pudo cargar el inventario ';
+            const status = err.response?.status;
             const serverError = err.response?.data?.error || '';
-            const detalle = err.response?.data?.detalle || ''; //el error para el admin
-            const codigo = err.response?.data?.codigo || ''; //codigo de error para el admin si existe  
+            const detalle = err.response?.data?.detalle || '';
+            const codigo = err.response?.data?.codigo || '';
             const errorText = typeof serverError === 'string' ? serverError : '';
+            let message = 'No se pudo cargar el inventario.';
             if (!err.response) {
                 message = 'No se pudo conectar con el servidor. Verifica tu conexión a internet.';
-            }
-            else if (errorText.includes('getaddrinfo')) {
+            } else if (status >= 400 && status < 500 && errorText) {
+                message = errorText;
+            } else if (errorText.includes('getaddrinfo')) {
                 message = 'El servidor no pudo conectar con un servicio externo. Inténtalo más tarde.';
             }
-            if (isAdmin) {
-                message += `${(detalle ?? ` | ${detalle} |`)}  ${(codigo ?? `| ${codigo} |`)}`;
+            if (isAdmin && (detalle || codigo)) {
+                message += ` [${[detalle, codigo].filter(Boolean).join(' | ')}]`;
             }
             showMessage('error', message);
         } finally {
@@ -189,27 +228,34 @@ function Inventario() {
             });
             await loadInventory();
             setAddOpen(false);
+            setNewProduct({
+                id_producto: '',
+                id_departamento: usuario?.id_departamento || '',
+                cantidad_disponible: 0,
+                cantidad_minima: 1,
+            });
             showMessage('success', `Producto agregado al inventario de ${String(departamentoNombre) || 'tu departamento'}.`);
         } catch (err) {
-            const serverError = err.response?.data?.error ? String(err.response?.data?.error) : '';
-            const detalle = err.response?.data?.detalle ? String(err.response?.data?.detalle) : '';
-            const codigo = err.response?.data?.codigo ? String(err.response?.data?.codigo) : '';
+            const status = err.response?.status;
+            const serverError = err.response?.data?.error ? String(err.response.data.error) : '';
+            const detalle = err.response?.data?.detalle ? String(err.response.data.detalle) : '';
+            const codigo = err.response?.data?.codigo ? String(err.response.data.codigo) : '';
 
             let message = 'No se pudo agregar el producto al inventario.';
             if (!err.response) {
-                message = 'No se pudo conectar con el servidor. verifica tu conexión a internet.';
+                message = 'No se pudo conectar con el servidor. Verifica tu conexión a internet.';
+            } else if (status >= 400 && status < 500 && serverError) {
+                message = serverError;
             } else if (serverError.includes('getaddrinfo')) {
                 message = 'No se pudo conectar con un servicio externo. Inténtalo más tarde.';
             }
 
-
-            if (isAdmin) {
-                message += ` ${detalle ?? ` | ${detalle} |`} ${codigo ?? ` | ${codigo} |`}`;
+            if (isAdmin && (detalle || codigo)) {
+                message += ` [${[detalle, codigo].filter(Boolean).join(' | ')}]`;
             }
             showMessage('error', message);
         } finally {
             setAddSaving(false);
-            setNewProduct({ id_producto: '', cantidad_disponible: 0, cantidad_minima: 1 });
         }
     }
 
@@ -217,7 +263,7 @@ function Inventario() {
         const amount = Number(value);
         if (!Number.isInteger(amount) || amount < 0) return;
         if (amount === Number(item[field])) return;
-        if (usuario?.rol === 'usuario') return setError('No tienes permisos para modificar el inventario.');
+        if (!canEdit) return showMessage('error', 'No tienes permisos para modificar el inventario.');
 
         const departamentoUsuario = isSystems ? Number(item.id_departamento) : Number(usuario?.id_departamento);
         setSaving(prev => [...prev, item]);
@@ -233,24 +279,26 @@ function Inventario() {
                 )
             );
         } catch (err) {
-            const serverError = err.response?.data?.error ? err.response?.data?.error : '';
-            const detalle = err.response?.data?.detalle ? err.response?.data?.detalle : ''
-            const codigo = err.response?.data?.codigo ? err.response?.data?.codigo : ''
+            const status = err.response?.status;
+            const serverError = err.response?.data?.error ? err.response.data.error : '';
+            const detalle = err.response?.data?.detalle ? err.response.data.detalle : '';
+            const codigo = err.response?.data?.codigo ? err.response.data.codigo : '';
             const errorText = typeof serverError === 'string' ? serverError : '';
             let message = 'No se pudo actualizar los productos.';
 
             if (!err.response) {
                 message = 'No se pudo conectar con el servidor. Verifica tu conexión a internet.';
-            }
-            else if (errorText.includes('getaddrinfo')) {
+            } else if (status >= 400 && status < 500 && errorText) {
+                message = errorText;
+            } else if (errorText.includes('getaddrinfo')) {
                 message = 'El servidor no pudo conectar con un servicio externo. Inténtalo más tarde.';
             }
-            if (isSystems) {
-                message += `${detalle ?? ` | ${detalle} |`} ${codigo ?? ` | ${codigo} | `}`;
+            if (isSystems && (detalle || codigo)) {
+                message += ` [${[detalle, codigo].filter(Boolean).join(' | ')}]`;
             }
 
             showMessage('error', message);
-            setItems((prev) => [...prev]); // revierte el valor mostrado al del servidor
+            setRevertTick((t) => t + 1); // revierte el valor mostrado al del servidor
         } finally {
             setSaving(prev => prev.filter(id => id.id_inventario !== item.id_inventario));
         }
@@ -366,7 +414,7 @@ function Inventario() {
             .replace(/[\u0300-\u036f]/g, '');
     }
 
-    const hayFiltros = search.trim() !== '' || filterEstado !== 'ALL';
+    const hayFiltros = search.trim() !== '' || filterEstado !== 'ALL' || filterDepartamento !== 'ALL';
 
     const renderStepper = (item, field) => {
         const valor = Number(item[field]) || 0;
@@ -391,7 +439,7 @@ function Inventario() {
                     min="0"
                     className="inv-stepper__input"
                     defaultValue={valor}
-                    key={`${item.id_inventario}-${field}-${valor}`}
+                    key={`${item.id_inventario}-${field}-${valor}-${revertTick}`}
                     disabled={bloqueado}
                     onBlur={(event) => commitItem(item, field, event.target.value)}
                     onKeyDown={(event) => {
@@ -440,18 +488,21 @@ function Inventario() {
             showMessage('success', 'El producto se elimino correctamente');
 
         } catch (err) {
-            const serverError = err.response?.data?.error ? String(err.response?.data?.error) : '';
-            const detalle = err.response?.data?.detalle ? String(err.response?.data?.detalle) : '';
-            const codigo = err.response?.data?.codigo ? String(err.response?.data?.codigo) : '';
+            const status = err.response?.status;
+            const serverError = err.response?.data?.error ? String(err.response.data.error) : '';
+            const detalle = err.response?.data?.detalle ? String(err.response.data.detalle) : '';
+            const codigo = err.response?.data?.codigo ? String(err.response.data.codigo) : '';
             let message = 'No se pudo eliminar el producto.';
 
             if (!err.response) {
                 message = 'No se pudo conectar con el servidor. Verifica tu conexión a internet.';
+            } else if (status >= 400 && status < 500 && serverError) {
+                message = serverError;
             } else if (serverError.includes('getaddrinfo')) {
                 message = 'El servidor no pudo conectar con un servicio externo. Inténtalo más tarde.';
             }
-            if (isAdmin) {
-                message = `${detalle ?? ` | ${detalle} |`} ${codigo ?? ` | ${codigo} |`}`;
+            if (isAdmin && (detalle || codigo)) {
+                message += ` [${[detalle, codigo].filter(Boolean).join(' | ')}]`;
             }
             showMessage('error', message);
         } finally {
@@ -714,7 +765,7 @@ function Inventario() {
                                 <button
                                     type="button"
                                     className="inv-btn inv-btn--secondary"
-                                    onClick={() => { setSearch(''); setFilterEstado('ALL'); }}
+                                    onClick={() => { setSearch(''); setFilterEstado('ALL'); setFilterDepartamento('ALL'); }}
                                 >
                                     Quitar filtros
                                 </button>
@@ -742,15 +793,16 @@ function Inventario() {
                                         </svg>
                                     </th>
                                     <SortHeader label="Estado" sortKey="estado" sort={sort} onSort={toggleSort} />
-                                    {canEdit && <th>Acciones</th>}
+                                    <th>Acciones</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {visibles.map((item) => {
                                     const estado = estadoDe(item);
-                                    const puedeEditarItem = canEdit && Number(item.id_departamento) === Number(usuario?.id_departamento) || isSystems;
+                                    const puedeEditarItem = canEdit && (Number(item.id_departamento) === Number(usuario?.id_departamento) || isSystems);
+                                    const isSavingItem = saving.some((s) => s.id_inventario === item.id_inventario);
                                     return (
-                                        <tr key={item.id_inventario} className={saving === item.id_inventario ? 'inv-row--saving' : ''}>
+                                        <tr key={item.id_inventario} className={isSavingItem ? 'inv-row--saving' : ''}>
                                             <td data-label="Material">
                                                 <div className="inv-table__main">{item.producto}</div>
                                                 <div className="inv-table__sub inv-only-mobile">
@@ -774,14 +826,23 @@ function Inventario() {
                                             <td data-label="Estado">
                                                 <span className={`inv-badge inv-badge--${estado}`}>{estadoTexto[estado]}</span>
                                             </td>
-                                            {canEdit && (
-                                                <td data-label="Acciones">
-                                                    {puedeEditarItem ? (
+                                            <td data-label="Acciones">
+                                                <div className="inv-row-actions">
+                                                    <button
+                                                        type="button"
+                                                        className="inv-btn inv-btn--facturas"
+                                                        onClick={() => abrirFacturasEquipo(item)}
+                                                        title="Ver compras y facturas de este equipo"
+                                                    >
+                                                        Facturas
+                                                    </button>
+                                                    {puedeEditarItem && (
                                                         <button
                                                             type="button"
                                                             className="inv-btn inv-btn--danger"
                                                             onClick={() => deleteItem(item)}
-                                                            disabled={saving === item.id_inventario}
+                                                            disabled={isSavingItem}
+                                                            title="Eliminar del inventario"
                                                         >
                                                             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                                                                 <g id="SVGRepo_bgCarrier" strokeWidth="0"></g>
@@ -792,11 +853,9 @@ function Inventario() {
                                                                 </g>
                                                             </svg>
                                                         </button>
-                                                    ) : (
-                                                        <span className="inv-table__sub">Solo lectura</span>
                                                     )}
-                                                </td>
-                                            )}
+                                                </div>
+                                            </td>
                                         </tr>
                                     );
                                 })}
@@ -827,7 +886,7 @@ function Inventario() {
                                         required
                                         disabled={!isSystems}>
                                         {departamentos.map((d) => (
-                                            <option key={d.id_departamento} value={d.id_departamento}>{d.nombre} · {empresas.find((e) => (e.id_empresa === d.id_empresa) || '').nombre}</option>
+                                            <option key={d.id_departamento} value={d.id_departamento}>{d.nombre} · {empresas.find((e) => e.id_empresa === d.id_empresa)?.nombre || ''}</option>
                                         ))}
                                     </select>
                                 </div>
@@ -940,6 +999,159 @@ function Inventario() {
                                 </button>
                                 <button type="button" className="inv-btn inv-btn--danger" onClick={() => removeItem(itemToDelete)}>
                                     {saving.some((s) => s.id_inventario === itemToDelete.id_inventario) ? 'Eliminando...' : 'Eliminar Producto'}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                )}
+                {facturasModal && (
+                    <div className="inv-modal-overlay" onClick={() => setFacturasModal(null)}>
+                        <div className="inv-modal inv-modal--wide" onClick={(e) => e.stopPropagation()}>
+                            <div className="inv-modal__header">
+                                <div>
+                                    <h2 className="inv-modal__title">
+                                        Compras y facturas — {facturasModal.inventario?.producto}
+                                    </h2>
+                                    <p className="inv-facturas-subtitle">
+                                        {[facturasModal.inventario?.marca, facturasModal.inventario?.modelo, facturasModal.inventario?.departamento]
+                                            .filter(Boolean)
+                                            .join(' · ')}
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    className="inv-modal__close"
+                                    onClick={() => setFacturasModal(null)}
+                                    aria-label="Cerrar"
+                                >
+                                    &times;
+                                </button>
+                            </div>
+
+                            <div className="inv-facturas-body">
+                                {facturasError && (
+                                    <div className="inv-facturas-error">{facturasError}</div>
+                                )}
+
+                                {facturasLoading ? (
+                                    <div className="inv-loading">
+                                        <div className="inv-spinner" />
+                                        <span>Consultando compras y facturas…</span>
+                                    </div>
+                                ) : facturasModal.historial.length === 0 ? (
+                                    <div className="inv-facturas-empty">
+                                        Este equipo aún no tiene compras ni facturas vinculadas registradas.
+                                    </div>
+                                ) : (
+                                    <div className="inv-facturas-list">
+                                        {facturasModal.historial.map((row) => {
+                                            const totalFac = (Number(row.monto_subtotal) || 0) + (Number(row.monto_iva) || 0);
+                                            const saldo = row.metodo_pago === 'PPD'
+                                                ? Math.max(totalFac - (Number(row.pagado) || 0), 0)
+                                                : 0;
+                                            return (
+                                                <div key={`${row.id_compra}-${row.id_factura || 'sin'}`} className="inv-factura-card">
+                                                    <div className="inv-factura-card__top">
+                                                        <div>
+                                                            <strong>Compra #{row.id_compra}</strong>
+                                                            <span className="inv-factura-card__meta">
+                                                                {' '}· {row.proveedor} ({row.empresa}) · {row.fecha_compra ? new Date(row.fecha_compra).toLocaleDateString('es-MX') : '—'}
+                                                            </span>
+                                                        </div>
+                                                        <span className={`inv-pill inv-pill--${row.estado_recepcion === 'COMPLETO' ? 'ok' : row.estado_recepcion === 'PARCIAL' ? 'warn' : 'pending'}`}>
+                                                            {row.estado_recepcion === 'COMPLETO'
+                                                                ? `Recibido completo (${row.recibidos}/${row.cantidad})`
+                                                                : row.estado_recepcion === 'PARCIAL'
+                                                                    ? `Recibido parcial (${row.recibidos}/${row.cantidad})`
+                                                                    : `Pendiente (${row.recibidos}/${row.cantidad})`}
+                                                        </span>
+                                                    </div>
+
+                                                    {row.id_factura ? (
+                                                        <div className="inv-factura-card__body">
+                                                            <div className="inv-factura-card__info">
+                                                                <div className="inv-factura-card__folio">
+                                                                    <span>
+                                                                        {row.folio ? `Folio: ${row.folio}` : `Factura #${row.id_factura}`}
+                                                                    </span>
+                                                                    <span className={`inv-pill inv-pill--${row.estado_factura === 'PAGADO' ? 'ok' : row.estado_factura === 'CANCELADO' ? 'danger' : 'warn'}`}>
+                                                                        {row.estado_factura === 'PAGADO'
+                                                                            ? 'Pagada'
+                                                                            : row.estado_factura === 'PAGO_PARCIAL' || row.estado_factura === 'PAGO INCOMPLETO'
+                                                                                ? 'Pago parcial'
+                                                                                : row.estado_factura === 'CANCELADO'
+                                                                                    ? 'Cancelada'
+                                                                                    : 'Pendiente de pago'}
+                                                                    </span>
+                                                                    <span className="inv-pill inv-pill--muted">{row.metodo_pago || 'PUE'}</span>
+                                                                </div>
+                                                                <div className="inv-factura-card__uuid">
+                                                                    UUID: {row.uuid_fiscal || '—'}
+                                                                    {row.metodo_pago === 'PPD' && saldo > 0 && (
+                                                                        <> · Saldo pendiente: <strong>${saldo.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                            <div className="inv-factura-card__actions">
+                                                                {canEdit && row.tiene_pdf && (
+                                                                    <button
+                                                                        type="button"
+                                                                        className="inv-file-btn inv-file-btn--pdf"
+                                                                        onClick={() => abrirArchivoFactura(row.id_factura, 'pdf')}
+                                                                    >
+                                                                        Ver PDF
+                                                                    </button>
+                                                                )}
+                                                                {canEdit && row.tiene_xml && (
+                                                                    <button
+                                                                        type="button"
+                                                                        className="inv-file-btn inv-file-btn--xml"
+                                                                        onClick={() => abrirArchivoFactura(row.id_factura, 'xml')}
+                                                                    >
+                                                                        XML
+                                                                    </button>
+                                                                )}
+                                                                {(!row.tiene_pdf && !row.tiene_xml) && (
+                                                                    <span className="inv-pill inv-pill--muted">Sin archivo</span>
+                                                                )}
+                                                                {canEdit && (row.tiene_pdf || row.tiene_xml) ? null : !canEdit && (row.tiene_pdf || row.tiene_xml) ? (
+                                                                    <span className="inv-pill inv-pill--ok">Archivo cargado</span>
+                                                                ) : null}
+                                                                {canEdit && (
+                                                                    <button
+                                                                        type="button"
+                                                                        className="inv-file-btn inv-file-btn--link"
+                                                                        onClick={() => navigate(`/facturas?id_compra=${row.id_compra}`)}
+                                                                    >
+                                                                        Ir a Facturas
+                                                                    </button>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    ) : (
+                                                        <div className="inv-factura-card__sin">
+                                                            <span>Esta compra aún no tiene factura registrada.</span>
+                                                            {isAdmin && (
+                                                                <button
+                                                                    type="button"
+                                                                    className="inv-file-btn inv-file-btn--link"
+                                                                    onClick={() => navigate(`/facturas?idCompra=${row.id_compra}&pagoModalOpen=true`)}
+                                                                >
+                                                                    Registrar factura
+                                                                </button>
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="inv-modal__footer">
+                                <button type="button" className="inv-btn inv-btn--secondary" onClick={() => setFacturasModal(null)}>
+                                    Cerrar
                                 </button>
                             </div>
                         </div>

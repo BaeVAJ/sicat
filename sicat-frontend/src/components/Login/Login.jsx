@@ -19,12 +19,24 @@ function Login() {
   const [loading, setLoading] = useState(false);
   const { usuario } = useAuth();
   const isValid = correo.trim() !== '' && contrasena.trim() !== '';
-  const [, setIntentosLogin] = useState(0);
+  const [intentosLogin, setIntentosLogin] = useState(() => {
+    const hasta = Number(localStorage.getItem(BLOQUEO_KEY));
+    if (hasta && hasta <= Date.now()) {
+      localStorage.removeItem('intentos');
+      localStorage.removeItem(BLOQUEO_KEY);
+      return 0;
+    }
+    const stored = Number(localStorage.getItem('intentos'));
+    return Number.isInteger(stored) && stored > 0 ? stored : 0;
+  });
   const [isBlocked, setIsBlocked] = useState(() => {
     const hasta = Number(localStorage.getItem(BLOQUEO_KEY));
     return Boolean(hasta && hasta > Date.now());
   });
-  const [totalBloqueos, setTotalBloqueos] = useState(0);
+  const [totalBloqueos, setTotalBloqueos] = useState(() => {
+    const stored = Number(localStorage.getItem('totalBloqueos'));
+    return Number.isInteger(stored) && stored > 0 ? stored : 0;
+  });
   const loadingPage = Boolean(usuario);
   
   useEffect(() => {
@@ -80,9 +92,12 @@ function Login() {
     try {
       const usuario = await login(correo, contrasena);
       if (usuario) {
-        navigate('/inicio')
+        setIntentosLogin(0);
+        setTotalBloqueos(0);
         localStorage.removeItem('intentos');
         localStorage.removeItem('totalBloqueos');
+        localStorage.removeItem(BLOQUEO_KEY);
+        navigate('/inicio');
         cargarUsuario();
       }
     } catch (err) {
@@ -105,17 +120,14 @@ function Login() {
           'Ocurrió un error al conectar con el servidor. Por favor, espera unos segundos e intenta nuevamente.'
         );
       } else if (status === 401) {
-
-        setIntentosLogin((prev) => {
-          const nuevosIntentos = prev + 1;
-          localStorage.setItem('intentos', nuevosIntentos);
-          if (nuevosIntentos >= 3) {
-            iniciarBloqueo(totalBloqueos + 1);
-          } else {
-            setError('Credenciales incorrectas. Verifica tu correo y contraseña.');
-          }
-          return nuevosIntentos;
-        });
+        const nuevosIntentos = intentosLogin + 1;
+        setIntentosLogin(nuevosIntentos);
+        localStorage.setItem('intentos', String(nuevosIntentos));
+        if (nuevosIntentos >= 3) {
+          iniciarBloqueo(totalBloqueos + 1);
+        } else {
+          setError('Credenciales incorrectas. Verifica tu correo y contraseña.');
+        }
       } else if (status === 405) {
         setIsServerStarting(false);
         setError('Error 405 (Method Not Allowed): El servidor web estático rechazó la petición POST.');

@@ -5,6 +5,15 @@ import { useAuth } from '../../../context/AuthContext';
 import client from '../../../api/client';
 import './CrearTicket.css';
 
+function fechaLocalIso(diasOffset = 0) {
+    const d = new Date();
+    d.setDate(d.getDate() + diasOffset);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+}
+
 function CrearTicket() {
     const navigate = useNavigate();
     const { usuario } = useAuth();
@@ -15,14 +24,12 @@ function CrearTicket() {
     const [miDepartamentoNombre, setMiDepartamentoNombre] = useState(usuario?.departamento || '');
     const [descripcion, setDescripcion] = useState('');
     const [urgente, setUrgente] = useState(false);
-    const fechaInicial = new Date();
-    fechaInicial.setDate(fechaInicial.getDate() + 3);
-    const [fechaLimite, setFechaLimite] = useState(fechaInicial.toISOString().split('T')[0]);
+    const [fechaLimite, setFechaLimite] = useState(() => fechaLocalIso(3));
     const [loading, setLoading] = useState(false);
     const [loadingDeps, setLoadingDeps] = useState(true);
     const [message, setMessage] = useState({ type: '', text: '' });
 
-    const [usuarioTicket, setUsuarioTicket] = useState((isAdmin ? '' : usuario?.id_usuario));
+    const [usuarioTicket, setUsuarioTicket] = useState(() => (isAdmin ? '' : String(usuario?.id_usuario ?? '')));
     const [usuarios, setUsuarios] = useState([]);
     const [loadingUsers, setLoadingUsers] = useState(false);
 
@@ -66,18 +73,23 @@ function CrearTicket() {
                 if (mounted) {
                     if (depId) setIdDepartamento(String(depId));
                     if (depNombre) setMiDepartamentoNombre(depNombre);
+                    if (!isAdmin && usuario?.id_usuario) {
+                        setUsuarioTicket(String(usuario.id_usuario));
+                    }
                 }
             } catch (err) {
                 if (mounted) {
                     const status = err.response?.status;
                     const serverError = err.response?.data?.error;
                     const errorText = typeof serverError === 'string' ? serverError : '';
-                    let message = 'Error al cargar los usuarios';
+                    let message = 'Error al cargar los departamentos';
 
                     if (!err.response) {
                         message = 'No se pudo conectar con el servidor. Verifica tu conexión a internet.';
                     } else if (errorText.includes('getaddrinfo')) {
                         message = 'El servidor no pudo conectar con un servicio externo. Inténtalo más tarde.';
+                    } else if (errorText) {
+                        message = errorText;
                     }
                     if (isAdmin) {
                         message += ` [${status ?? err.code} | ${errorText || err.message}]`;
@@ -124,13 +136,18 @@ function CrearTicket() {
     }, []);
 
     const isValid =
-        (isAdmin ? idDepartamento !== '' : (idDepartamento !== '' || miDepartamentoNombre !== '')) &&
+        (isAdmin ? (idDepartamento !== '' && usuarioTicket !== '') : (idDepartamento !== '' || miDepartamentoNombre !== '')) &&
         descripcion.trim().length >= 10 &&
         descripcion.length <= MAX_DESC &&
         fechaLimite !== '';
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        showMessage('', '');
+        if (isAdmin && (!idDepartamento || !usuarioTicket)) {
+            showMessage('error', 'Selecciona el departamento y el usuario asignado al ticket.');
+            return;
+        }
         setLoading(true);
         try {
             const depAEnviar = isAdmin
@@ -140,7 +157,7 @@ function CrearTicket() {
             await client.post('/tickets', {
                 id_departamento: depAEnviar,
                 descripcion: descripcion.trim(),
-                id_usuario: usuarioTicket,
+                id_usuario: isAdmin ? Number(usuarioTicket) : Number(usuario?.id_usuario),
                 urgente: Boolean(urgente),
                 fecha_limite: fechaLimite,
             });
@@ -158,12 +175,13 @@ function CrearTicket() {
                 message = 'No se pudo conectar con el servidor. Verifica tu conexión a internet.';
             } else if (errorText.includes('getaddrinfo')) {
                 message = 'El servidor no pudo conectar con un servicio externo. Inténtalo más tarde.';
+            } else if (errorText) {
+                message = errorText;
             }
             if (isAdmin) {
                 message += ` [${status ?? err.code} | ${errorText || err.message}]`;
             }
             showMessage('error', message);
-            usuario?.rol === 'admin' ? (setUsuarioTicket(null), setIdDepartamento('')) : setUsuarioTicket(usuario?.id_usuario);
         } finally {
             setLoading(false);
         }
@@ -209,10 +227,26 @@ function CrearTicket() {
     }, [usuarios, idDepartamento]);
 
     const handleUsuarioTicket = (value) => {
+        if (!value) {
+            setUsuarioTicket('');
+            return;
+        }
+        setUsuarioTicket(String(value));
         const usuarioObj = usuarios.find((u) => String(u.id_usuario) === String(value));
         const departamento = departamentos.find((d) => String(d.id_departamento) === String(usuarioObj?.id_departamento));
-        setUsuarioTicket(Number(value));
-        setIdDepartamento(departamento?.id_departamento);
+        if (departamento?.id_departamento) {
+            setIdDepartamento(String(departamento.id_departamento));
+        }
+    };
+
+    const handleDepartamentoChange = (nextDep) => {
+        setIdDepartamento(nextDep);
+        if (nextDep && usuarioTicket) {
+            const selUser = usuarios.find((u) => String(u.id_usuario) === String(usuarioTicket));
+            if (selUser && String(selUser.id_departamento) !== String(nextDep)) {
+                setUsuarioTicket('');
+            }
+        }
     };
 
     return (
@@ -256,7 +290,7 @@ function CrearTicket() {
                                         id="ticket-dep"
                                         className="ticket-field__select"
                                         value={idDepartamento}
-                                        onChange={(e) => setIdDepartamento(e.target.value)}
+                                        onChange={(e) => handleDepartamentoChange(e.target.value)}
                                         disabled={loadingDeps}
                                         required
                                     >
@@ -381,7 +415,7 @@ function CrearTicket() {
                             type="date"
                             className="ticket-field__select"
                             value={fechaLimite}
-                            min={new Date().toISOString().split('T')[0]}
+                            min={fechaLocalIso(0)}
                             onChange={(e) => setFechaLimite(e.target.value)}
                             required
                         />

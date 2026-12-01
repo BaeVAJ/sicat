@@ -6,9 +6,23 @@ import client from '../../api/client';
 import Layout from '../layout/Layout';
 import './Inicio.css';
 
-function FechaOrdenada(fecha) {
-    if (!fecha || !(fecha instanceof Date) || isNaN(fecha) || fecha < 1970) return '—';
-    fecha.setHours(0, 0, 0, 0);
+function parseFechaLocal(valor) {
+    if (!valor) return null;
+    if (valor instanceof Date) {
+        return Number.isNaN(valor.getTime()) ? null : new Date(valor.getFullYear(), valor.getMonth(), valor.getDate());
+    }
+    if (typeof valor === 'string' && /^\d{4}-\d{2}-\d{2}/.test(valor)) {
+        const [y, m, d] = valor.slice(0, 10).split('-').map(Number);
+        const parsed = new Date(y, m - 1, d);
+        return Number.isNaN(parsed.getTime()) ? null : parsed;
+    }
+    const parsed = new Date(valor);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function FechaOrdenada(valor) {
+    const fecha = parseFechaLocal(valor);
+    if (!fecha || fecha.getFullYear() < 1970) return '—';
     const day = fecha.getDate().toString().padStart(2, '0');
     const month = (fecha.getMonth() + 1).toString().padStart(2, '0');
     const year = fecha.getFullYear();
@@ -96,13 +110,15 @@ function Inicio() {
     const [tickets, setTickets] = useState([]);
     const [alertasStock, setAlertasStock] = useState([]);
     const [pedido, setPedido] = useState([]);
+    const [asignaciones, setAsignaciones] = useState([]);
 
     const formatFecha = (str) => {
-        if (!str) return '—';
+        const parsed = parseFechaLocal(str);
+        if (!parsed) return '—';
         try {
-            return new Date(str).toLocaleDateString('es-ES', { day: '2-digit', month: 'short' });
+            return parsed.toLocaleDateString('es-ES', { day: '2-digit', month: 'short' });
         } catch {
-            return str;
+            return String(str);
         }
     };
 
@@ -128,17 +144,17 @@ function Inicio() {
                     setPedido(resPedidos.value.data);
                 }
             } else if (rol === 'gerente') {
-                const [resAlertas, resPedidos, resTickets] = await Promise.allSettled([
+                const [resAlertas, resAsignaciones, resTickets] = await Promise.allSettled([
                     client.get('/inventario/alertas'),
-                    client.get('/pedidos'),
+                    client.get('/asignaciones'),
                     client.get('/tickets'),
                 ]);
 
                 if (resAlertas.status === 'fulfilled' && Array.isArray(resAlertas.value.data)) {
                     setAlertasStock(resAlertas.value.data);
                 }
-                if (resPedidos.status === 'fulfilled' && Array.isArray(resPedidos.value.data)) {
-                    setPedido(resPedidos.value.data);
+                if (resAsignaciones.status === 'fulfilled' && Array.isArray(resAsignaciones.value.data)) {
+                    setAsignaciones(resAsignaciones.value.data);
                 }
                 if (resTickets.status === 'fulfilled' && Array.isArray(resTickets.value.data)) {
                     setTickets(resTickets.value.data);
@@ -174,6 +190,10 @@ function Inicio() {
     const asignacionesPendientes = useMemo(() => {
         return pedido.filter(p => p.estatus === 'PENDIENTE');
     }, [pedido]);
+
+    const prestamosActivos = useMemo(() => {
+        return asignaciones.filter(a => a.estatus === 'ACTIVO' && a.es_devolvible === true);
+    }, [asignaciones]);
 
     const badgeRol = {
         admin: 'Administrador',
@@ -212,14 +232,13 @@ function Inicio() {
                     <div className="simple-view">
                         
                         <div className="simple-kpis">
-                            {usuario?.id_departamento === 1 && <div className="simple-kpi" onClick={() => navigate('/tickets')}>
+                            <div className="simple-kpi" onClick={() => navigate('/tickets')}>
                                 <div className="simple-kpi__icon simple-kpi__icon--amber">{icons.ticket}</div>
                                 <div className="simple-kpi__info">
                                     <span className="simple-kpi__num">{cargando ? '—' : ticketsPendientes.length}</span>
                                     <span className="simple-kpi__label">Tickets por Atender</span>
                                 </div>
                             </div>
-                            }
 
                             <div className="simple-kpi" onClick={() => navigate('/inventario')}>
                                 <div className="simple-kpi__icon simple-kpi__icon--red">{icons.alert}</div>
@@ -294,10 +313,10 @@ function Inicio() {
                                                 </div>
 
                                                 <div className="simple-item__right">
-                                                    <span className="simple-item__date">{FechaOrdenada(new Date(t.fecha_limite))}</span>
+                                                    <span className="simple-item__date">{FechaOrdenada(t.fecha_limite)}</span>
                                                     {t.urgente && <span className="simple-badge simple-badge--urgent">Urgente</span>}
                                                     <span className={`simple-badge simple-badge--${t.estado?.toLowerCase()}`}>
-                                                        {t.estado.replace('_', ' ')}
+                                                        {t.estado?.replace('_', ' ') || 'PENDIENTE'}
                                                     </span>
                                                 </div>
                                             </div>
@@ -326,7 +345,7 @@ function Inicio() {
                                                 <div
                                                     key={i.id_inventario}
                                                     className="simple-item"
-                                                    onClick={() => navigate('/inventario?producto='+i.producto+'&departamento='+i.id_departamento)}
+                                                    onClick={() => navigate(`/inventario?producto=${encodeURIComponent(i.producto || '')}&departamento=${encodeURIComponent(i.id_departamento ?? '')}`)}
                                                 >
                                                     <div className="simple-item__left">
                                                         <span className="simple-item__id">#{i.id_producto}</span>
@@ -425,7 +444,7 @@ function Inicio() {
                             <div className="simple-kpi" onClick={() => navigate('/asignaciones')}>
                                 <div className="simple-kpi__icon simple-kpi__icon--purple">{icons.assign}</div>
                                 <div className="simple-kpi__info">
-                                    <span className="simple-kpi__num">{cargando ? '—' : pedido.length}</span>
+                                    <span className="simple-kpi__num">{cargando ? '—' : prestamosActivos.length}</span>
                                     <span className="simple-kpi__label">Préstamos Activos</span>
                                 </div>
                             </div>

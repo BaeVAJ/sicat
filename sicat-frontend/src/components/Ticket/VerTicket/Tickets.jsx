@@ -1,5 +1,5 @@
 
-import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
 import client from '../../../api/client';
@@ -22,10 +22,29 @@ const ESTADOS_FECHA_LIMITE = {
     FUERA_DE_PLAZO: { label: 'Fuera de plazo', color: '#ef4444', bg: 'rgba(239,68,68,0.12)' },
 };
 
+function parseFechaLocal(fecha) {
+    if (!fecha) return null;
+    if (typeof fecha === 'string' && /^\d{4}-\d{2}-\d{2}/.test(fecha)) {
+        const [y, m, d] = fecha.slice(0, 10).split('-').map(Number);
+        const parsed = new Date(y, m - 1, d);
+        return Number.isNaN(parsed.getTime()) ? null : parsed;
+    }
+    const parsed = new Date(fecha);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function hoyLocalIso() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+}
+
 function Tickets() {
     const { usuario } = useAuth();
     const [userProfile, setUserProfile] = useState(null);
-    const searchParams = useSearchParams()[0];
+    const [searchParams, setSearchParams] = useSearchParams();
 
 
     useEffect(() => {
@@ -164,14 +183,15 @@ function Tickets() {
                 if (isUsuario && t.id_usuario !== usuario?.id_usuario) return false;
 
                 if (desdeCreacion || hastaCreacion) {
-                    const fechaCreacion = t.fecha_creacion ? new Date(t.fecha_creacion) : null;
-
+                    const fechaCreacion = parseFechaLocal(t.fecha_creacion);
+                    if (!fechaCreacion) return false;
                     if (desdeCreacion && fechaCreacion < desdeCreacion) return false;
                     if (hastaCreacion && fechaCreacion > hastaCreacion) return false;
                 }
 
                 if (desdeSolucion || hastaSolucion) {
-                    const fechaSolucion = t.fecha_solucion ? new Date(t.fecha_solucion) : null;
+                    const fechaSolucion = parseFechaLocal(t.fecha_solucion);
+                    if (!fechaSolucion) return false;
                     if (desdeSolucion && fechaSolucion < desdeSolucion) return false;
                     if (hastaSolucion && fechaSolucion > hastaSolucion) return false;
                 }
@@ -191,10 +211,10 @@ function Tickets() {
         setUpdatingId(id);
         setError('');
         try {
-            const body = { estado: nuevoEstado };
-            if (nuevoEstado === 'SOLUCIONADO') {
-                body.fecha_solucion = new Date().toISOString().split('T')[0];
-            }
+            const body = {
+                estado: nuevoEstado,
+                fecha_solucion: nuevoEstado === 'SOLUCIONADO' ? hoyLocalIso() : null,
+            };
             const { data } = await client.patch(`/tickets/${id}/estado`, body);
             setTickets((prev) =>
                 prev.map((t) => (t.id_ticket === id ? { ...t, ...data } : t))
@@ -211,8 +231,9 @@ function Tickets() {
     }
 
     function formatFecha(fecha) {
-        if (!fecha) return '—';
-        return new Date(fecha).toLocaleDateString('es-MX', {
+        const parsed = parseFechaLocal(fecha);
+        if (!parsed) return '—';
+        return parsed.toLocaleDateString('es-MX', {
             day: '2-digit',
             month: 'short',
             year: 'numeric',
@@ -220,10 +241,20 @@ function Tickets() {
     }
 
     function estadoFechaLimite(ticket) {
-        if (!ticket.fecha_limite) return null;
-        const limite = new Date(ticket.fecha_limite);
-        const hoy = new Date();
+        const limite = parseFechaLocal(ticket.fecha_limite);
+        if (!limite) return null;
         limite.setHours(0, 0, 0, 0);
+
+        if (ticket.estado === 'SOLUCIONADO') {
+            const sol = parseFechaLocal(ticket.fecha_solucion);
+            if (sol) {
+                sol.setHours(0, 0, 0, 0);
+                if (sol > limite) return ESTADOS_FECHA_LIMITE.FUERA_DE_PLAZO;
+            }
+            return null;
+        }
+
+        const hoy = new Date();
         hoy.setHours(0, 0, 0, 0);
         if (limite.getTime() === hoy.getTime()) return ESTADOS_FECHA_LIMITE.HOY;
         if (limite < hoy) return ESTADOS_FECHA_LIMITE.VENCIDO;
@@ -309,17 +340,28 @@ function Tickets() {
         setDepartamentoFilter('ALL');
     };
 
-    const ticketRecibidoDetalle = useCallback(() => {
-        const idTicket = ticketRecibido;
-        const ticketD = tickets.find(t => Number(t.id_ticket) === Number(idTicket))
-        setTicketDetalle(ticketD)
-    }, [tickets, ticketRecibido])
-
     useEffect(() => {
+        if (ticketRecibido > 0) {
+            const ticketD = tickets.find((t) => Number(t.id_ticket) === ticketRecibido);
+            if (ticketD) {
+                queueMicrotask(() => {
+                    setTicketDetalle(ticketD);
+                    const next = new URLSearchParams(searchParams);
+                    next.delete('ticket');
+                    setSearchParams(next, { replace: true });
+                });
+            }
+            return;
+        }
+
         queueMicrotask(() => {
-            ticketRecibidoDetalle();
+            setTicketDetalle((prev) => {
+                if (!prev) return prev;
+                const actualizado = tickets.find((t) => Number(t.id_ticket) === Number(prev.id_ticket));
+                return actualizado || prev;
+            });
         });
-    }, [ticketRecibidoDetalle])
+    }, [tickets, ticketRecibido, searchParams, setSearchParams]);
 
     return (
         <Layout>
@@ -610,7 +652,7 @@ function Tickets() {
                                 <tr>
                                     <th className="hide-on-mobile" >ID</th>
                                     {!isUsuario && <th>Solicitante</th>}
-                                    {esSistemas && <th>Departamento</th>}
+                                    {!isUsuario && <th>Departamento</th>}
                                     <th style={{ textAlign: "center" }}>Descripción</th>
                                     <th className="hide-on-mobile">Fecha creación</th>
                                     <th className="hide-on-mobile">Fecha solución</th>
@@ -655,7 +697,7 @@ function Tickets() {
                                                     </td>
                                                 )}
 
-                                                {esSistemas && (
+                                                {!isUsuario && (
                                                     <td>
                                                         <div style={{ fontWeight: 600, color: '#f1f5f9' }}>
                                                             {ticket.departamento || 'General'}

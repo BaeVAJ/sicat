@@ -875,3 +875,182 @@
     .compras-table-wrap { overflow-x: auto; }
     .compras-table th, .compras-table td { padding: 0.75rem 0.65rem; }
 }
+
+
+/* ── Badges de Recepción y Factura (trazabilidad) ── */
+.compras-status-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.22rem 0.58rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.compras-status-badge--ok {
+    color: #34d399;
+    background: rgba(16, 185, 129, 0.14);
+    border: 1px solid rgba(16, 185, 129, 0.28);
+}
+
+.compras-status-badge--warn {
+    color: #fbbf24;
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(245, 158, 11, 0.28);
+}
+
+.compras-status-badge--pending {
+    color: #93c5fd;
+    background: rgba(59, 130, 246, 0.14);
+    border: 1px solid rgba(59, 130, 246, 0.28);
+}
+
+.compras-status-badge--danger {
+    color: #fca5a5;
+    background: rgba(239, 68, 68, 0.14);
+    border: 1px solid rgba(239, 68, 68, 0.28);
+}
+
+.compras-status-badge--muted {
+    color: #94a3b8;
+    background: rgba(148, 163, 184, 0.12);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.compras-factura-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+}
+
+.compras-factura-cell__top {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+}
+
+.compras-factura-folio {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #f1f5f9;
+}
+
+.compras-factura-files {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    flex-wrap: wrap;
+}
+
+.compras-file-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.12rem 0.45rem;
+    border-radius: 6px;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+}
+
+.compras-file-pill--pdf {
+    color: #fca5a5;
+    background: rgba(239, 68, 68, 0.15);
+}
+
+.compras-file-pill--xml {
+    color: #67e8f9;
+    background: rgba(6, 182, 212, 0.15);
+}
+
+.compras-file-pill--none {
+    color: #94a3b8;
+    background: rgba(148, 163, 184, 0.12);
+}
+
+.compras-facturas-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+
+.compras-factura-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.75rem 0.9rem;
+    background: rgba(15, 23, 42, 0.65);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 10px;
+    flex-wrap: wrap;
+}
+
+.compras-factura-item__info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.compras-factura-item__head {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    color: #f8fafc;
+    font-size: 0.86rem;
+}
+
+.compras-factura-item__sub {
+    font-size: 0.76rem;
+    color: rgba(148, 163, 184, 0.8);
+    word-break: break-all;
+}
+
+.compras-factura-item__actions {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.compras-file-btn {
+    padding: 0.34rem 0.65rem;
+    border-radius: 7px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.compras-file-btn--pdf {
+    color: #fecaca;
+    background: rgba(239, 68, 68, 0.16);
+    border-color: rgba(239, 68, 68, 0.35);
+}
+
+.compras-file-btn--pdf:hover {
+    background: rgba(239, 68, 68, 0.28);
+}
+
+.compras-file-btn--xml {
+    color: #a5f3fc;
+    background: rgba(6, 182, 212, 0.16);
+    border-color: rgba(6, 182, 212, 0.35);
+}
+
+.compras-file-btn--xml:hover {
+    background: rgba(6, 182, 212, 0.28);
+}
+
+.compras-factura-empty {
+    margin: 0;
+    padding: 0.75rem 0.9rem;
+    border-radius: 10px;
+    background: rgba(15, 23, 42, 0.5);
+    border: 1px dashed rgba(148, 163, 184, 0.25);
+    color: rgba(148, 163, 184, 0.8);
+    font-size: 0.84rem;
+}

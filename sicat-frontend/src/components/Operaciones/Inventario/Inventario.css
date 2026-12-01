@@ -612,3 +612,222 @@
 
     .inv-table td[data-label="Disponible"] { flex-wrap: wrap; }
 }
+
+
+/* ── Botón y modal de Facturas / Compras del equipo ── */
+.inv-row-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.inv-btn--facturas {
+    padding: 0.36rem 0.68rem;
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: #38bdf8;
+    background: rgba(2, 132, 199, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.3);
+    border-radius: 8px;
+}
+
+.inv-btn--facturas:hover:not(:disabled) {
+    background: rgba(2, 132, 199, 0.26);
+    color: #bae6fd;
+}
+
+.inv-modal--wide {
+    max-width: 680px;
+}
+
+.inv-facturas-subtitle {
+    margin: 0.2rem 0 0;
+    font-size: 0.8rem;
+    color: rgba(148, 163, 184, 0.8);
+}
+
+.inv-facturas-body {
+    padding: 1.15rem 1.35rem;
+    max-height: 62vh;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+}
+
+.inv-facturas-error {
+    padding: 0.65rem 0.85rem;
+    border-radius: 8px;
+    background: rgba(239, 68, 68, 0.14);
+    border: 1px solid rgba(239, 68, 68, 0.3);
+    color: #fca5a5;
+    font-size: 0.82rem;
+}
+
+.inv-facturas-empty {
+    padding: 1.5rem 1rem;
+    text-align: center;
+    color: rgba(148, 163, 184, 0.8);
+    font-size: 0.88rem;
+    border: 1px dashed rgba(148, 163, 184, 0.25);
+    border-radius: 10px;
+}
+
+.inv-facturas-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.inv-factura-card {
+    padding: 0.85rem 1rem;
+    border-radius: 12px;
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+
+.inv-factura-card__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+    font-size: 0.86rem;
+    color: #f8fafc;
+}
+
+.inv-factura-card__meta {
+    font-size: 0.78rem;
+    color: rgba(148, 163, 184, 0.8);
+    font-weight: 400;
+}
+
+.inv-factura-card__body {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding-top: 0.55rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    flex-wrap: wrap;
+}
+
+.inv-factura-card__info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.inv-factura-card__folio {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: #f1f5f9;
+}
+
+.inv-factura-card__uuid {
+    font-size: 0.74rem;
+    color: rgba(148, 163, 184, 0.8);
+    word-break: break-all;
+}
+
+.inv-factura-card__actions {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+}
+
+.inv-factura-card__sin {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    font-size: 0.8rem;
+    color: rgba(148, 163, 184, 0.8);
+    flex-wrap: wrap;
+}
+
+.inv-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.18rem 0.52rem;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.inv-pill--ok {
+    color: #34d399;
+    background: rgba(16, 185, 129, 0.15);
+}
+
+.inv-pill--warn {
+    color: #fbbf24;
+    background: rgba(245, 158, 11, 0.15);
+}
+
+.inv-pill--pending {
+    color: #93c5fd;
+    background: rgba(59, 130, 246, 0.15);
+}
+
+.inv-pill--danger {
+    color: #fca5a5;
+    background: rgba(239, 68, 68, 0.15);
+}
+
+.inv-pill--muted {
+    color: #94a3b8;
+    background: rgba(148, 163, 184, 0.14);
+}
+
+.inv-file-btn {
+    padding: 0.32rem 0.62rem;
+    border-radius: 7px;
+    font-size: 0.74rem;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: background 0.2s ease;
+}
+
+.inv-file-btn--pdf {
+    color: #fecaca;
+    background: rgba(239, 68, 68, 0.16);
+    border-color: rgba(239, 68, 68, 0.35);
+}
+
+.inv-file-btn--pdf:hover {
+    background: rgba(239, 68, 68, 0.28);
+}
+
+.inv-file-btn--xml {
+    color: #a5f3fc;
+    background: rgba(6, 182, 212, 0.16);
+    border-color: rgba(6, 182, 212, 0.35);
+}
+
+.inv-file-btn--xml:hover {
+    background: rgba(6, 182, 212, 0.28);
+}
+
+.inv-file-btn--link {
+    color: #bae6fd;
+    background: rgba(2, 132, 199, 0.16);
+    border-color: rgba(56, 189, 248, 0.35);
+}
+
+.inv-file-btn--link:hover {
+    background: rgba(2, 132, 199, 0.28);
+}

@@ -55,7 +55,7 @@ function Categorias() {
             const t = setTimeout(() => setMessage({ type: '', text: '' }), 4000);
             return () => clearTimeout(t);
         }
-    }, []);
+    }, [message]);
 
     const toggleSort = useCallback((key) => {
             setSort((prev) =>
@@ -82,8 +82,6 @@ function Categorias() {
                 return normalizar(item.nombre);
             case 'descripcion':
                 return normalizar(item.descripcion);
-            case 'direccion':
-                return normalizar(item.direccion);
             case 'productos':
                 return item.total_productos;
             default:
@@ -222,6 +220,8 @@ function Categorias() {
                 message = 'No se pudo conectar con el servidor. Verifica tu conexión a internet.';
             } else if (errorText.includes('getaddrinfo')) {
                 message = 'El servidor no pudo conectar con un servicio externo. Inténtalo más tarde.';
+            } else if (errorText) {
+                message = errorText;
             }
             if (isAdmin) {
                 message += ` [${status ?? err.code} | ${errorText || err.message}]`;
@@ -233,6 +233,7 @@ function Categorias() {
     };
 
     const handleOpenDelete = (cat) => {
+        showMessage('', '');
         setCatToDelete(cat);
         setDeleteModalOpen(true);
     };
@@ -240,6 +241,7 @@ function Categorias() {
     const handleDeleteConfirm = async () => {
         if (!catToDelete) return;
         setActionLoading(true);
+        showMessage('', '');
         try {
             await client.delete(`/categorias/${catToDelete.id_categoria}`);
             showMessage('success', 'Categoría eliminada correctamente.');
@@ -256,12 +258,13 @@ function Categorias() {
                 message = 'No se pudo conectar con el servidor. Verifica tu conexión a internet.';
             } else if (errorText.includes('getaddrinfo')) {
                 message = 'El servidor no pudo conectar con un servicio externo. Inténtalo más tarde.';
+            } else if (errorText) {
+                message = errorText;
             }
             if (isAdmin) {
                 message += ` [${status ?? err.code} | ${errorText || err.message}]`;
             }
             showMessage('error', message);
-            setDeleteModalOpen(false);
         } finally {
             setActionLoading(false);
         }
@@ -636,6 +639,7 @@ function Categorias() {
                         </div>
 
                         <div className="cat-modal__body">
+                            {alerta}
                             <p style={{ margin: 0, color: '#e2e8f0', fontSize: '0.9rem' }}>
                                 ¿Estás seguro de que deseas eliminar la categoría <strong>{catToDelete.nombre}</strong>?
                             </p>

@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { useLocation, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
 import client from '../../../api/client';
 import { subscribeToEvents } from '../../../api/events';
@@ -24,6 +24,7 @@ function SortHeader({ label, sortKey, sort, onSort, className }) {
 function Asignaciones() {
     const { usuario } = useAuth();
     const location = useLocation();
+    const navigate = useNavigate();
     const searchParams = useSearchParams()[0];
 
     const [asignaciones, setAsignaciones] = useState([]);
@@ -42,6 +43,8 @@ function Asignaciones() {
     const [createModalOpen, setCreateModalOpen] = useState(false);
     const [formIdInventario, setFormIdInventario] = useState('');
     const [formIdDepartamento, setFormIdDepartamento] = useState('');
+    const [formIdPedido, setFormIdPedido] = useState(null);
+    const [formCantidad, setFormCantidad] = useState(1);
     const [formCondicion, setFormCondicion] = useState('Excelente');
     const [formEsDevolvible, setFormEsDevolvible] = useState(false);
 
@@ -50,7 +53,7 @@ function Asignaciones() {
 
     const isAdmin = usuario?.rol === 'admin';
     const isGerente = usuario?.rol === 'gerente';
-    const canManage = isAdmin || isGerente || usuario?.id_departamento === 1;
+    const canManage = isAdmin || isGerente;
 
     const [message, setMessage] = useState({type: '', text: ''});
 
@@ -58,7 +61,7 @@ function Asignaciones() {
 
     const showMessage = useCallback((type, text) => {
         setMessage({ type, text});
-    })
+    }, []);
     
     useEffect(() => {
         fetchData();
@@ -76,11 +79,18 @@ function Asignaciones() {
         queueMicrotask(() => {
             setFormIdInventario(inv ? String(inv.id_inventario) : '');
             setFormIdDepartamento(String(pedido.id_departamento || ''));
-            setFormCondicion(`Solicitud #${pedido.id_pedido}`);
-            showMessage(inv ? ('','') :  ('error', 'La solicitud no tiene stock disponible para asignar.'))
+            setFormIdPedido(pedido.id_pedido || null);
+            setFormCantidad(Number(pedido.cantidad_solicitada) || 1);
+            setFormCondicion(`Solicitud #${pedido.id_pedido}`.slice(0, 40));
+            if (inv) {
+                showMessage('', '');
+            } else {
+                showMessage('error', 'La solicitud no tiene stock disponible para asignar.');
+            }
             setCreateModalOpen(true);
+            navigate(location.pathname + location.search, { replace: true, state: null });
         });
-    }, [location.state, inventario, departamentos]);
+    }, [location.state, location.pathname, location.search, navigate, inventario, departamentos, showMessage]);
 
     useEffect(() => {
         const tab = searchParams.get('tab');
@@ -106,12 +116,14 @@ function Asignaciones() {
             const status = err.response?.status;
             const serverError = err.response?.data?.error;
             const errorText = typeof serverError === 'string' ? serverError : '';
-            let message = 'Error cargar los productos.';
+            let message = 'Error al cargar las asignaciones.';
 
             if (!err.response) {
                 message = 'No se pudo conectar con el servidor. Verifica tu conexión a internet.';
             } else if (errorText.includes('getaddrinfo')) {
                 message = 'El servidor no pudo conectar con un servicio externo. Inténtalo más tarde.';
+            } else if (errorText) {
+                message = errorText;
             }
             if (isAdmin) {
                 message += ` [${status ?? err.code} | ${errorText || err.message}]`;
@@ -211,7 +223,7 @@ function Asignaciones() {
         const inventarioSeleccionado = availableInventory.find(
             (item) => String(item.id_inventario) === String(idInventario)
         );
-        if (!inventarioSeleccionado || Number(inventarioSeleccionado.cantidad_disponible) < Number(pedido.cantidad_solicitada) && Number(pedido.cantidad_disponible) >= 0) {
+        if (!inventarioSeleccionado || Number(inventarioSeleccionado.cantidad_disponible) < Number(pedido.cantidad_solicitada)) {
             showMessage('error', 'El material seleccionado no tiene suficiente existencia para cubrir la cantidad solicitada.');
             return;
         }
@@ -227,24 +239,27 @@ function Asignaciones() {
                 id_inventario: Number(idInventario),
                 id_departamento: Number(pedido.id_departamento),
                 cantidad: Number(pedido.cantidad_solicitada),
-                condicion: String(formCondicion.trim()) || 'Bueno',
+                condicion: `Solicitud #${pedido.id_pedido}`.slice(0, 40),
                 es_devolvible: Boolean(pedido.es_devolvible),
             });
             setPedidos((prev) => prev.map((item) => item.id_pedido === pedido.id_pedido ? { ...item, estatus: 'ENTREGADO' } : item));
             setInventario((prev) => prev.map((item) => item.id_inventario === Number(idInventario)
                 ? { ...item, cantidad_disponible: Number(item.cantidad_disponible) - Number(pedido.cantidad_solicitada) }
                 : item));
+            await fetchData();
             showMessage('success', `Solicitud #${pedido.id_pedido} asignada.`);
         } catch (err) {
             const status = err.response?.status;
             const serverError = err.response?.data?.error;
             const errorText = typeof serverError === 'string' ? serverError : '';
-            let message = 'Error cargar los productos.';
+            let message = 'Error al asignar la solicitud.';
 
             if (!err.response) {
                 message = 'No se pudo conectar con el servidor. Verifica tu conexión a internet.';
             } else if (errorText.includes('getaddrinfo')) {
                 message = 'El servidor no pudo conectar con un servicio externo. Inténtalo más tarde.';
+            } else if (errorText) {
+                message = errorText;
             }
             if (isAdmin) {
                 message += ` [${status ?? err.code} | ${errorText || err.message}]`;
@@ -272,11 +287,19 @@ function Asignaciones() {
         const solicitudesAtendidas = Number(pedidos.filter((p) => p.estatus === 'ENTREGADO').length);
 
         return { total, activas, devueltas, totalSolicitudes, solicitudesPendientes, solicitudesAtendidas };
-    }, [asignaciones]);
+    }, [asignaciones, pedidos]);
+
+    const handleCloseCreateModal = () => {
+        setCreateModalOpen(false);
+        setFormIdPedido(null);
+        setFormCantidad(1);
+    };
 
     const handleOpenCreateModal = () => {
         setFormIdInventario('');
         setFormIdDepartamento('');
+        setFormIdPedido(null);
+        setFormCantidad(1);
         setFormCondicion('Excelente');
         setFormEsDevolvible(false);
         
@@ -299,25 +322,32 @@ function Asignaciones() {
 
         setActionLoading(true);
         try {
-            await client.post('/asignaciones', {
+            const payload = {
                 id_inventario: Number(formIdInventario),
                 id_departamento: Number(formIdDepartamento),
                 condicion: formCondicion.trim() || 'Bueno',
                 es_devolvible: formEsDevolvible,
-            });
+            };
+            if (formIdPedido) {
+                payload.id_pedido = Number(formIdPedido);
+                payload.cantidad = Number(formCantidad) || 1;
+            }
+            await client.post('/asignaciones', payload);
             showMessage('success', 'Asignación registrada exitosamente! El stock fue actualizado.');
-            setCreateModalOpen(false);
+            handleCloseCreateModal();
             fetchData();
         } catch (err) {
             const status = err.response?.status;
             const serverError = err.response?.data?.error;
             const errorText = typeof serverError === 'string' ? serverError : '';
-            let message = 'Error cargar los productos.';
+            let message = 'Error al registrar la asignación.';
 
             if (!err.response) {
                 message = 'No se pudo conectar con el servidor. Verifica tu conexión a internet.';
             } else if (errorText.includes('getaddrinfo')) {
                 message = 'El servidor no pudo conectar con un servicio externo. Inténtalo más tarde.';
+            } else if (errorText) {
+                message = errorText;
             }
             if (isAdmin) {
                 message += ` [${status ?? err.code} | ${errorText || err.message}]`;
@@ -338,7 +368,7 @@ function Asignaciones() {
         setActionLoading(true);
         try {
             await client.patch(`/asignaciones/${returnItem.id_asignacion}/devolver`, {
-                condicion: String(returnCondicion.trim()),
+                condicion: returnCondicion.trim() || null,
             });
             showMessage('success', '¡Producto devuelto exitosamente! El stock fue actualizado correctamente.');
             setReturnItem(null);
@@ -347,12 +377,14 @@ function Asignaciones() {
             const status = err.response?.status;
             const serverError = err.response?.data?.error;
             const errorText = typeof serverError === 'string' ? serverError : '';
-            let message = 'Error cargar los productos.';
+            let message = 'Error al registrar la devolución.';
 
             if (!err.response) {
                 message = 'No se pudo conectar con el servidor. Verifica tu conexión a internet.';
             } else if (errorText.includes('getaddrinfo')) {
                 message = 'El servidor no pudo conectar con un servicio externo. Inténtalo más tarde.';
+            } else if (errorText) {
+                message = errorText;
             }
             if (isAdmin) {
                 message += ` [${status ?? err.code} | ${errorText || err.message}]`;
@@ -728,7 +760,7 @@ function Asignaciones() {
                                     <thead>
                                         {isOnMobile ? (
                                             <tr>
-                                                <th>ID</th>
+                                                <th>Producto</th>
                                                 <th>Departamento</th>
                                                 <th>Asignación</th>
                                                 <th>Devolución</th>
@@ -864,7 +896,7 @@ function Asignaciones() {
             </div>
 
             {createModalOpen && (
-                <div className="asig-modal-overlay" onClick={() => !actionLoading && setCreateModalOpen(false)}>
+                <div className="asig-modal-overlay" onClick={() => !actionLoading && handleCloseCreateModal()}>
                     <div className="asig-modal" onClick={(e) => e.stopPropagation()}>
                         <div className="asig-modal__header">
                             <h2 className="asig-modal__title">
@@ -879,7 +911,7 @@ function Asignaciones() {
                             <button
                                 type="button"
                                 className="asig-modal__close"
-                                onClick={() => setCreateModalOpen(false)}
+                                onClick={handleCloseCreateModal}
                                 disabled={actionLoading}
                             >
                                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -940,7 +972,7 @@ function Asignaciones() {
                                         onChange={(e) => setFormIdDepartamento(e.target.value)}
                                     >
                                         <option value="">— Seleccionar departamento —</option>
-                                        {departamentos.filter((d) => (d.id_departamento !== 1 || d.nombre.toLowerCase() !== 'sistemas')).map((d) => (
+                                        {departamentos.filter((d) => d.id_departamento !== 1 && (d.nombre || '').toLowerCase() !== 'sistemas').map((d) => (
                                             <option key={d.id_departamento} value={d.id_departamento}>
                                                 {d.id_departamento} - {d.nombre}
                                             </option>
@@ -956,6 +988,7 @@ function Asignaciones() {
                                         placeholder="Ej: Excelente, Nuevo, Con desgaste leve…"
                                         value={formCondicion}
                                         onChange={(e) => setFormCondicion(e.target.value)}
+                                        maxLength={40}
                                         required
                                     />
                                     <span className="asig-hint">Estado físico o notas iniciales del equipo al entregarse.</span>
@@ -978,7 +1011,7 @@ function Asignaciones() {
                                 <button
                                     type="button"
                                     className="asig-btn asig-btn--secondary"
-                                    onClick={() => setCreateModalOpen(false)}
+                                    onClick={handleCloseCreateModal}
                                     disabled={actionLoading}
                                 >
                                     Cancelar
@@ -1041,7 +1074,9 @@ function Asignaciones() {
                                     <strong>{formatDate(returnItem.fecha_asignacion)}</strong>
                                 </div>
                                 <p className="asig-preview-box__note">
-                                    El estado cambiará a <strong>DEVUELTO</strong> y se reincorporará 1 unidad al stock.
+                                    El estado cambiará a <strong>DEVUELTO</strong> y se reincorporará{' '}
+                                    {Number(returnItem.cantidad) || 1}{' '}
+                                    {Number(returnItem.cantidad) === 1 || !returnItem.cantidad ? 'unidad' : 'unidades'} al stock.
                                 </p>
                             </div>
 
@@ -1053,6 +1088,7 @@ function Asignaciones() {
                                     placeholder="Ej: Bueno, Completo, Con desgaste leve…"
                                     value={returnCondicion}
                                     onChange={(e) => setReturnCondicion(e.target.value)}
+                                    maxLength={40}
                                 />
                                 <span className="asig-hint">Actualiza el estado físico en que se entrega el producto.</span>
                             </div>

@@ -67,12 +67,14 @@ function Proveedores() {
             const status = err.response?.status;
             const serverError = err.response?.data?.error;
             const errorText = typeof serverError === 'string' ? serverError : '';
-            let message = 'Error cargar los proveedores.';
+            let message = 'Error al cargar los proveedores.';
 
             if (!err.response) {
                 message = 'No se pudo conectar con el servidor. Verifica tu conexión a internet.';
             } else if (errorText.includes('getaddrinfo')) {
                 message = 'El servidor no pudo conectar con un servicio externo. Inténtalo más tarde.';
+            } else if (errorText) {
+                message = errorText;
             }
             if (isAdmin) {
                 message += ` [${status ?? err.code} | ${errorText || err.message}]`;
@@ -169,10 +171,10 @@ function Proveedores() {
     const handleOpenEdit = (proveedor) => {
         setModalOpen(true);
         setModalMode('EDIT');
-        setFormNombre(proveedor.nombre || '-');
-        setFormTelefono(proveedor.telefono || '-');
-        setFormCorreo(proveedor.email || '-');
-        setFormTipoPago(proveedor.tipo_pago || '-');
+        setFormNombre(proveedor.nombre || '');
+        setFormTelefono(proveedor.telefono ? String(proveedor.telefono).trim() : '');
+        setFormCorreo(proveedor.email || '');
+        setFormTipoPago(proveedor.tipo_pago || 'Transferencia');
         showMessage('', '');
         setSelectedProveedor(proveedor);
     }
@@ -182,34 +184,29 @@ function Proveedores() {
         e.preventDefault();
         showMessage('', '');
 
-        if (!formNombre ) {
+        if (!formNombre.trim()) {
             showMessage('error', 'Debes ingresar un nombre para el proveedor');
             return;
         }
-        if(formCorreo === '' || !emailIsValid(formCorreo) || formCorreo===null || formCorreo===undefined){
+        const correoLimpio = formCorreo.trim();
+        if (correoLimpio !== '' && !emailIsValid(correoLimpio)) {
             showMessage('error', 'Debes ingresar un correo electrónico válido para el proveedor');
             return;
         }
 
         const cleanPhone = formTelefono.replace(/\D/g, '');
-
-        if(!Number.isInteger(formTelefono ) && formTelefono.trim() !== '' && cleanPhone.length !== 10){
-            showMessage('error', 'El teléfono debe ser un número válido');
-            return;
-        }
-        
-        if (formTelefono.trim() && cleanPhone.length !== 10) {
-            showMessage('error', 'El teléfono debe tener 10 dígitos');
+        if (formTelefono.trim() !== '' && cleanPhone.length !== 10) {
+            showMessage('error', 'El teléfono debe tener exactamente 10 dígitos');
             return;
         }
 
         setActionLoading(true);
         try {
             const payload = {
-                nombre: formNombre,
-                telefono: cleanPhone,
-                email: formCorreo,
-                tipo_pago: formTipoPago
+                nombre: formNombre.trim(),
+                telefono: cleanPhone || null,
+                email: correoLimpio || null,
+                tipo_pago: formTipoPago || 'Transferencia'
             }
             if (modalMode === 'CREATE') {
                 await client.post('/proveedores', payload);
@@ -225,12 +222,14 @@ function Proveedores() {
             const status = err.response?.status;
             const serverError = err.response?.data?.error;
             const errorText = typeof serverError === 'string' ? serverError : '';
-            let message = 'Error cargar los productos.';
+            let message = modalMode === 'CREATE' ? 'Error al crear el proveedor.' : 'Error al actualizar el proveedor.';
 
             if (!err.response) {
                 message = 'No se pudo conectar con el servidor. Verifica tu conexión a internet.';
             } else if (errorText.includes('getaddrinfo')) {
                 message = 'El servidor no pudo conectar con un servicio externo. Inténtalo más tarde.';
+            } else if (errorText) {
+                message = errorText;
             }
             if (isAdmin) {
                 message += ` [${status ?? err.code} | ${errorText || err.message}]`;
@@ -242,6 +241,7 @@ function Proveedores() {
     }
 
     const handleOpenDelete = (proveedor) => {
+        showMessage('', '');
         setProvToDelete(proveedor);
         setDeleteModalOpen(true);
     }
@@ -262,19 +262,19 @@ function Proveedores() {
             const status = err.response?.status;
             const serverError = err.response?.data?.error;
             const errorText = typeof serverError === 'string' ? serverError : '';
-            let message = 'Error cargar los productos.';
+            let message = 'Error al eliminar el proveedor.';
 
             if (!err.response) {
                 message = 'No se pudo conectar con el servidor. Verifica tu conexión a internet.';
             } else if (errorText.includes('getaddrinfo')) {
                 message = 'El servidor no pudo conectar con un servicio externo. Inténtalo más tarde.';
+            } else if (errorText) {
+                message = errorText;
             }
             if (isAdmin) {
                 message += ` [${status ?? err.code} | ${errorText || err.message}]`;
             }
             showMessage('error', message);
-            setDeleteModalOpen(false);
-            setProvToDelete(null);
         } finally {
             setActionLoading(false);
         }
@@ -618,6 +618,7 @@ function Proveedores() {
                                             value={formNombre}
                                             onChange={(e) => setFormNombre(e.target.value)}
                                             disabled={actionLoading}
+                                            maxLength={120}
                                             required
                                         />
                                     </div>
@@ -630,7 +631,7 @@ function Proveedores() {
                                             value={formTelefono}
                                             onChange={(e) => setFormTelefono(e.target.value)}
                                             disabled={actionLoading}
-                                            maxLength="10"
+                                            maxLength={14}
                                         />
                                     </div>
                                     <div className="prov-form-group">
@@ -641,7 +642,8 @@ function Proveedores() {
                                             placeholder="Ej. proveedor@gmail.com"
                                             value={formCorreo}
                                             onChange={(e) => setFormCorreo(e.target.value)}
-                                            disabled={actionLoading} />
+                                            disabled={actionLoading}
+                                            maxLength={254} />
                                     </div>
                                     <div className="prov-form-group">
                                         <label className="prov-form-label">Tipo de pago</label>
@@ -698,6 +700,7 @@ function Proveedores() {
                                 </button>
                             </div>
                             <div className="prov-modal__body">
+                                {alerta}
                                 <p style={{ color: '#e2e8f0', margin: 0, fontSize: '0.9rem' }}>
                                     ¿Estás seguro de que deseas eliminar al proveedor <strong>{provToDelete.nombre}</strong> (ID: {provToDelete.id_proveedor})? Esta acción no se puede deshacer.
                                 </p>

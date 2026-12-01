@@ -35,6 +35,8 @@ function Compras() {
     const [search, setSearch] = useState('');
     const [filterProveedor, setFilterProveedor] = useState('ALL');
     const [filterEmpresa, setFilterEmpresa] = useState('ALL');
+    const [filterRecepcion, setFilterRecepcion] = useState('ALL');
+    const [filterFactura, setFilterFactura] = useState('ALL');
 
     const [modalOpen, setModalOpen] = useState(false);
     const [modalMode, setModalMode] = useState('CREATE'); //CREATE || EDIT
@@ -71,9 +73,9 @@ function Compras() {
         setMessage({ type, text });
     }, []);
 
-    const fetchData = async () => {
+    const fetchData = async ({ preserveMessage = false } = {}) => {
         setLoading(true);
-        if (message.type === 'error') {
+        if (!preserveMessage) {
             showMessage('', '');
         }
         try {
@@ -153,27 +155,27 @@ function Compras() {
 
     const comprasFiltradas = useMemo(() => {
         const lista = compras.filter(c => {
-            const fechaMin = minFecha ? new Date(`${minFecha}T00:00:00`) : null;
-            const fechaMax = maxFecha ? new Date(`${maxFecha}T23:59:59.999`) : null;
-            const fechaCompra = c.fecha_compra ? new Date(c.fecha_compra) : null;
+            const fechaIso = c.fecha_compra ? String(c.fecha_compra).slice(0, 10) : '';
             const q = search.toLowerCase();
 
             const matchSearch =
                 String(c.id_compra).includes(q) ||
                 (c.proveedor || '').toLowerCase().includes(q) ||
-                (c.empresa || '').toLowerCase().includes(q);
+                (c.empresa || '').toLowerCase().includes(q) ||
+                (c.factura_folio || '').toLowerCase().includes(q) ||
+                (c.factura_uuid || '').toLowerCase().includes(q);
 
             if (!matchSearch) return false;
 
             if (filterProveedor !== 'ALL' && String(c.id_proveedor) !== filterProveedor) return false;
             if (filterEmpresa !== 'ALL' && String(c.id_empresa) !== filterEmpresa) return false;
-            if (fechaMin) {
-                if (fechaMin && fechaMin > fechaCompra) return false;
-
-            }
-            if (fechaMax) {
-                if (fechaMax && fechaMax < fechaCompra) return false;
-            }
+            if (filterRecepcion !== 'ALL' && (c.estado_recepcion || 'PENDIENTE') !== filterRecepcion) return false;
+            if (filterFactura === 'CON_FACTURA' && !c.tiene_factura) return false;
+            if (filterFactura === 'SIN_FACTURA' && c.tiene_factura) return false;
+            if (filterFactura === 'PAGADA' && c.factura_estado !== 'PAGADO') return false;
+            if (filterFactura === 'PENDIENTE_PAGO' && (!c.tiene_factura || c.factura_estado === 'PAGADO')) return false;
+            if (minFecha && (!fechaIso || fechaIso < minFecha)) return false;
+            if (maxFecha && (!fechaIso || fechaIso > maxFecha)) return false;
             return true;
         })
 
@@ -197,7 +199,7 @@ function Compras() {
             if (va > vb) return 1 * factor;
             return 0;
         });
-    }, [compras, search, filterProveedor, filterEmpresa, sort, minFecha, maxFecha]);
+    }, [compras, search, filterProveedor, filterEmpresa, filterRecepcion, filterFactura, sort, minFecha, maxFecha]);
 
     const deptoFilter = useMemo(() => {
         const q = formIdEmpresa;
@@ -220,6 +222,42 @@ function Compras() {
         if (!d) return '-';
         return new Date(d).toLocaleDateString('es-MX', { year: 'numeric', month: '2-digit', day: 'numeric' });
     }
+
+    const abrirArchivoFactura = async (idFactura, tipo = 'pdf') => {
+        try {
+            const { data } = await client.get(`/facturas/${idFactura}/url?tipo=${tipo}`);
+            const url = tipo === 'xml' ? (data.xml_url || data.url) : (data.pdf_url || data.url);
+            if (url) {
+                window.open(url, '_blank', 'noopener,noreferrer');
+            } else {
+                showMessage('error', `No se encontró el archivo ${tipo.toUpperCase()} de esta factura.`);
+            }
+        } catch (err) {
+            showMessage('error', err.response?.data?.error || 'No se pudo abrir el archivo de la factura.');
+        }
+    };
+
+    const renderRecepcionBadge = (c) => {
+        const estado = c.estado_recepcion || 'PENDIENTE';
+        const rec = Number(c.total_recibido) || 0;
+        const comp = Number(c.total_comprado) || 0;
+        if (estado === 'COMPLETO') {
+            return <span className="compras-status-badge compras-status-badge--ok">Completo ({rec}/{comp})</span>;
+        }
+        if (estado === 'PARCIAL') {
+            return <span className="compras-status-badge compras-status-badge--warn">Parcial ({rec}/{comp})</span>;
+        }
+        return <span className="compras-status-badge compras-status-badge--pending">Pendiente ({rec}/{comp})</span>;
+    };
+
+    const renderEstadoPagoBadge = (estado) => {
+        if (estado === 'PAGADO') return <span className="compras-status-badge compras-status-badge--ok">Pagada</span>;
+        if (estado === 'PAGO_PARCIAL' || estado === 'PAGO INCOMPLETO') {
+            return <span className="compras-status-badge compras-status-badge--warn">Pago parcial</span>;
+        }
+        if (estado === 'CANCELADO') return <span className="compras-status-badge compras-status-badge--danger">Cancelada</span>;
+        return <span className="compras-status-badge compras-status-badge--pending">Pendiente</span>;
+    };
 
     const handleCloseModal = () => {
         setModalOpen(false);
@@ -345,12 +383,19 @@ function Compras() {
             return;
         }
 
+        const productosEnCompra = new Set();
         for (let i = 0; i < formDetalle.length; i++) {
             const d = formDetalle[i];
             if (!d.id_producto) {
                 showMessage('error', 'Seleccione un producto para cada línea');
                 return;
             }
+            const idProdStr = String(d.id_producto);
+            if (productosEnCompra.has(idProdStr)) {
+                showMessage('error', 'No puedes repetir el mismo producto en una compra; agrupa la cantidad en una sola línea');
+                return;
+            }
+            productosEnCompra.add(idProdStr);
             const cant = Number(d.cantidad);
             if (!Number.isInteger(cant) || cant <= 0) {
                 showMessage('error', 'Ingrese una cantidad entera positiva para cada línea');
@@ -395,7 +440,7 @@ function Compras() {
                 showMessage('success', 'Compra registrada exitosamente');
             }
             handleCloseModal();
-            fetchData();
+            fetchData({ preserveMessage: true });
         } catch (err) {
             const status = err.response?.status;
             const serverError = err.response?.data?.error;
@@ -423,15 +468,22 @@ function Compras() {
         }
     }
 
-    const handleCrearProducto = async (producto) => {
+    const handleCrearProducto = async (producto, idx) => {
         setActionLoading(true);
         const p = {
             nombre: producto,
             id_categoria: 1,
         };
         try {
-            const { data} = await client.post('/productos', p);
+            const { data } = await client.post('/productos', p);
             setProductos(prev => [...prev, data]);
+            if (idx !== undefined && data?.id_producto) {
+                handleLinePatch(idx, {
+                    id_producto: String(data.id_producto),
+                    producto_texto: data.nombre || producto,
+                });
+            }
+            setActiveProductRow(null);
         }catch (err) {
             const status = err.response?.status;
             const serverError = err.response?.data?.error;
@@ -462,6 +514,11 @@ function Compras() {
         try {
             const { data } = await client.post('/proveedores', p);
             setProveedores(prev => [...prev, data]);
+            if (data?.id_proveedor) {
+                setFormIdProveedor(String(data.id_proveedor));
+                setFormProveedorTexto(data.nombre || proveedor);
+            }
+            setShowProveedorResults(false);
         }catch (err){
             const status = err.response?.status;
             const serverError = err.response?.data?.error;
@@ -495,6 +552,8 @@ function Compras() {
 
     const handleOpenDelete = async (item) => {
         showMessage('', '');
+        setDetailCompra(null);
+        setDetailLoading(false);
         setConfirmDelete(false);
         setOpenDeleteModal(true);
         setDeleteItem(item);
@@ -510,8 +569,8 @@ function Compras() {
     const handleConfirmDelete = async () => {
         if (!deleteItem) return;
 
-        if (deleteItem.detalle?.some(d => Number(d.cantidad) > Number(d.inventario))) {
-            showMessage('error', 'La cantidad de la compra de un producto a eliminar es mayor a la cantidad del inventario.');
+        if (deleteItem.detalle?.some(d => Number(d.recibidos || 0) > Number(d.inventario))) {
+            showMessage('error', 'La cantidad recibida de un producto en esta compra es mayor al inventario disponible actual.');
             return;
         }
 
@@ -522,7 +581,7 @@ function Compras() {
             setOpenDeleteModal(false);
             setDeleteItem(null);
             setConfirmDelete(false);
-            fetchData();
+            fetchData({ preserveMessage: true });
         } catch (err) {
             const status = err.response?.status;
             const serverError = err.response?.data?.error;
@@ -685,7 +744,7 @@ function Compras() {
                         <input
                             type="text"
                             className="compras-search-input"
-                            placeholder="Buscar por ID, proveedor o empresa..."
+                            placeholder="Buscar por ID, proveedor, empresa, folio o UUID..."
                             value={search}
                             onChange={e => setSearch(e.target.value)}
                         />
@@ -698,6 +757,19 @@ function Compras() {
                     <select className="compras-select" value={filterEmpresa} onChange={e => setFilterEmpresa(e.target.value)}>
                         <option value="ALL">Todas las empresas</option>
                         {empresas.map(e => <option key={e.id_empresa} value={String(e.id_empresa)}> {e.nombre} </option>)}
+                    </select>
+                    <select className="compras-select" value={filterRecepcion} onChange={e => setFilterRecepcion(e.target.value)} aria-label="Filtrar por recepción">
+                        <option value="ALL">Recepción: Todas</option>
+                        <option value="COMPLETO">Recibido completo</option>
+                        <option value="PARCIAL">Recibido parcial</option>
+                        <option value="PENDIENTE">Pendiente de recibir</option>
+                    </select>
+                    <select className="compras-select" value={filterFactura} onChange={e => setFilterFactura(e.target.value)} aria-label="Filtrar por factura">
+                        <option value="ALL">Factura: Todas</option>
+                        <option value="CON_FACTURA">Con factura</option>
+                        <option value="SIN_FACTURA">Sin factura</option>
+                        <option value="PAGADA">Factura pagada</option>
+                        <option value="PENDIENTE_PAGO">Pendiente de pago</option>
                     </select>
                     <input
                         type="date"
@@ -738,6 +810,8 @@ function Compras() {
                                     <SortHeader label="Proveedor" sortKey="proveedor" sort={sort} onSort={toggleSort} />
                                     <SortHeader label="Empresa" sortKey="empresa" sort={sort} onSort={toggleSort} />
                                     <SortHeader label="Fecha" sortKey="fecha" sort={sort} onSort={toggleSort} />
+                                    <th>Recepción</th>
+                                    <th>Factura</th>
                                     <SortHeader label="Total" sortKey="total" sort={sort} onSort={toggleSort} className="compras-table__total" />
                                     <th style={{ textAlign: 'right' }}>acciones</th>
                                 </tr>
@@ -749,6 +823,28 @@ function Compras() {
                                         <td><span className="compras-badge compras-badge-proveedor">{c.proveedor}</span></td>
                                         <td><span className="compras-badge compras-badge-empresa">{c.empresa}</span></td>
                                         <td>{formatDate(c.fecha_compra)}</td>
+                                        <td>{renderRecepcionBadge(c)}</td>
+                                        <td>
+                                            {c.tiene_factura ? (
+                                                <div className="compras-factura-cell">
+                                                    <div className="compras-factura-cell__top">
+                                                        <span className="compras-factura-folio" title={c.factura_uuid || undefined}>
+                                                            {c.factura_folio || (c.factura_uuid ? `${String(c.factura_uuid).slice(0, 8)}…` : `#${c.factura_id}`)}
+                                                        </span>
+                                                        {renderEstadoPagoBadge(c.factura_estado)}
+                                                    </div>
+                                                    <div className="compras-factura-files">
+                                                        {c.factura_tiene_pdf && <span className="compras-file-pill compras-file-pill--pdf">PDF</span>}
+                                                        {c.factura_tiene_xml && <span className="compras-file-pill compras-file-pill--xml">XML</span>}
+                                                        {!c.factura_tiene_pdf && !c.factura_tiene_xml && (
+                                                            <span className="compras-file-pill compras-file-pill--none">Sin archivo</span>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            ) : (
+                                                <span className="compras-status-badge compras-status-badge--muted">Sin factura</span>
+                                            )}
+                                        </td>
                                         <td style={{ textAlign: 'right' }}> <span className="compras-table__total">{formatMoney(c.total)}</span></td>
                                         {canCreate && (
                                             <td>
@@ -951,7 +1047,7 @@ function Compras() {
                                                                                     className="search-result-item"
                                                                                     onMouseDown={(e) => e.preventDefault()}
                                                                                     onClick={() => {
-                                                                                        handleCrearProducto(line.producto_texto.trim());
+                                                                                        handleCrearProducto(line.producto_texto.trim(), idx);
                                                                                     }}
                                                                                 >
                                                                                     + Crear producto &quot;{line.producto_texto.trim()}&quot;
@@ -1051,8 +1147,62 @@ function Compras() {
                                             <span className="compras-detail-card__label">Total</span>
                                             <span className="compras-detail-card__val">{formatMoney(detailCompra.total)}</span>
                                         </div>
+                                        <div className="compras-detail-card">
+                                            <span className="compras-detail-card__label">Recepción</span>
+                                            <span className="compras-detail-card__val">{renderRecepcionBadge(detailCompra)}</span>
+                                        </div>
                                     </div>
                                     {alerta}
+                                    <div className="compras-lines-section">
+                                        <div className="compras-lines-header">
+                                            <span className="compras-lines-header__title">
+                                                Facturas vinculadas ({detailCompra.facturas?.length || 0})
+                                            </span>
+                                        </div>
+                                        {detailCompra.facturas && detailCompra.facturas.length > 0 ? (
+                                            <div className="compras-facturas-list">
+                                                {detailCompra.facturas.map((fac) => (
+                                                    <div key={fac.id_factura} className="compras-factura-item">
+                                                        <div className="compras-factura-item__info">
+                                                            <div className="compras-factura-item__head">
+                                                                <strong>{fac.folio ? `Folio ${fac.folio}` : `Factura #${fac.id_factura}`}</strong>
+                                                                {renderEstadoPagoBadge(fac.estado)}
+                                                                <span className="compras-file-pill compras-file-pill--xml">{fac.metodo_pago || 'PUE'}</span>
+                                                            </div>
+                                                            <div className="compras-factura-item__sub">
+                                                                UUID: {fac.uuid_fiscal || '—'} · Emitida: {formatDate(fac.fecha_emision)}
+                                                            </div>
+                                                        </div>
+                                                        <div className="compras-factura-item__actions">
+                                                            {fac.tiene_pdf && (
+                                                                <button
+                                                                    type="button"
+                                                                    className="compras-file-btn compras-file-btn--pdf"
+                                                                    onClick={() => abrirArchivoFactura(fac.id_factura, 'pdf')}
+                                                                >
+                                                                    Ver PDF
+                                                                </button>
+                                                            )}
+                                                            {fac.tiene_xml && (
+                                                                <button
+                                                                    type="button"
+                                                                    className="compras-file-btn compras-file-btn--xml"
+                                                                    onClick={() => abrirArchivoFactura(fac.id_factura, 'xml')}
+                                                                >
+                                                                    XML
+                                                                </button>
+                                                            )}
+                                                            {!fac.tiene_pdf && !fac.tiene_xml && (
+                                                                <span className="compras-file-pill compras-file-pill--none">Sin archivos</span>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        ) : (
+                                            <p className="compras-factura-empty">Esta compra aún no cuenta con factura registrada.</p>
+                                        )}
+                                    </div>
                                     {detailCompra.detalle && detailCompra.detalle.length > 0 && (
                                         <div className="compras-lines-section">
                                             <div className="compras-lines-header">
@@ -1139,10 +1289,11 @@ function Compras() {
                                 <button className="compras-modal__close" onClick={() => { setDeleteItem(null); setOpenDeleteModal(false) }}>&times;</button>
                             </div>
                             <p className="compras-modal__body--text">Estás seguro de que quieres eliminar esta compra?</p>
+                            {alerta}
                             {confirmDelete && (<div className="compras-modal__body">
                                 <div className="compras-modal__body--warning">
                                     <p><strong>Esta acción no se puede deshacer</strong></p>
-                                    <p>No se eliminará si contiene facturas asociadas o el inventario asociado es menor al de la compra</p>
+                                    <p>No se eliminará si contiene facturas asociadas o el inventario disponible es menor a la cantidad recibida</p>
                                 </div>
                             </div>)}
                             <div className="compras-modal__footer">

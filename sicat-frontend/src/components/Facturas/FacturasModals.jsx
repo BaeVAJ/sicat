@@ -50,6 +50,8 @@ export function FacturaFormModal({
     compras,
     canRegisterPago,
     busy,
+    error = '',
+    onClearError,
     onClose,
     onSubmit,
     onError,
@@ -150,6 +152,12 @@ export function FacturaFormModal({
             }
         >
             <form onSubmit={handleSubmit} className="facturas-modal__form">
+                {error && (
+                    <Alert type="error" onClose={onClearError || (() => onError(''))}>
+                        {error}
+                    </Alert>
+                )}
+
                 {notice && (
                     <div className="facturas-xml-notice">
                         <Icon name="alertOk" />

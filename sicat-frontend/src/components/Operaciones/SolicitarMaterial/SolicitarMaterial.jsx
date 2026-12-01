@@ -21,6 +21,7 @@ function SolicitarMaterial() {
     const [showResults, setShowResults] = useState(false);
 
     const isAdmin = usuario?.rol === 'admin';
+    const esSistemas = Number(usuario?.id_departamento) === 1;
 
     const showMessage = useCallback((type, text) => {
         setMessage({ type, text });
@@ -73,6 +74,10 @@ function SolicitarMaterial() {
     async function handleSubmit(event) {
         event.preventDefault();
         showMessage('', '');
+        if (esSistemas) {
+            showMessage('error', 'El departamento de Sistemas administra el inventario y no puede solicitar material a sí mismo.');
+            return;
+        }
         const cantidadNum = Number(cantidad);
         if (!material.trim() || !Number.isInteger(cantidadNum) || cantidadNum < 1) {
             showMessage('error', 'Escribe el material que necesitarás y una cantidad válida.');
@@ -162,6 +167,20 @@ function SolicitarMaterial() {
                             <h1 className="solic-form--title">Solicitar material</h1>
                         </div>
 
+                        {esSistemas && (
+                            <div className="complementos-alert complementos-alert--error" role="status">
+                                <div className="complementos-alert__content">
+                                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+                                        stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                        <circle cx="12" cy="12" r="10" />
+                                        <line x1="12" y1="8" x2="12" y2="12" />
+                                        <line x1="12" y1="16" x2="12.01" y2="16" />
+                                    </svg>
+                                    <span>El departamento de Sistemas administra el inventario y no puede enviarse solicitudes de material a sí mismo.</span>
+                                </div>
+                            </div>
+                        )}
+
                         {alerta}
 
                         <div className="solic-form--body">
@@ -241,7 +260,12 @@ function SolicitarMaterial() {
                                     volver
                                 </span>
                             </button>
-                            <button type="submit" className="solic-btn solic-btn--primary" disabled={loading}>
+                            <button
+                                type="submit"
+                                className="solic-btn solic-btn--primary"
+                                disabled={loading || esSistemas}
+                                title={esSistemas ? 'Sistemas no puede solicitar material a sí mismo' : undefined}
+                            >
                                 {loading ? 'Enviando...' : 'Enviar solicitud'}
                             </button>
                         </div>

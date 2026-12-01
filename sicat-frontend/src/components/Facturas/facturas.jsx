@@ -32,7 +32,7 @@ const OPCIONES_ARCHIVOS = [
 function Facturas() {
     const { usuario } = useAuth();
     const isAdmin = usuario?.rol === 'admin';
-    const canRegisterPago = isAdmin || usuario?.rol === 'gerente';
+    const canRegisterPago = isAdmin;
 
     // Datos
     const [facturas, setFacturas] = useState([]);
@@ -327,7 +327,7 @@ function Facturas() {
         setActionLoading(true);
         try {
             const { data } = await client.get(`${endpoint}?tipo=${tipo}`);
-            const url = tipo === 'pdf' ? (data.pdf_url || data.url) : (data.xml_url || data.url);
+            const url = tipo === 'pdf' ? data.pdf_url : data.xml_url;
             if (!url) return setError(`No hay archivo ${tipo.toUpperCase()} disponible`);
             window.open(url, '_blank', 'noopener,noreferrer');
         } catch (err) {
@@ -638,6 +638,10 @@ function Facturas() {
                     setError('');
                     setFacturaModal({ factura: null, initialIdCompra });
                 }
+                const next = new URLSearchParams(searchParams);
+                next.delete('pagoModalOpen');
+                next.delete('idCompra');
+                setSearchParams(next, { replace: true });
             });
             return;
         }
@@ -649,6 +653,9 @@ function Facturas() {
             if (encontrada) {
                 queueMicrotask(() => {
                     setFacturaDetalle(encontrada);
+                    const next = new URLSearchParams(searchParams);
+                    next.delete('id_compra');
+                    setSearchParams(next, { replace: true });
                 });
             }
         }
@@ -853,6 +860,8 @@ function Facturas() {
                         compras={comprasSinFactura}
                         canRegisterPago={canRegisterPago}
                         busy={actionLoading}
+                        error={error}
+                        onClearError={() => setError('')}
                         onClose={() => setFacturaModal(null)}
                         onSubmit={saveFactura}
                         onError={setError}

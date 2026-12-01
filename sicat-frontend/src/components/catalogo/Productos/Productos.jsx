@@ -74,12 +74,14 @@ function Productos() {
             const status = err.response?.status;
             const serverError = err.response?.data?.error;
             const errorText = typeof serverError === 'string' ? serverError : '';
-            let message = 'Error cargar los productos.';
+            let message = 'Error al cargar los productos.';
 
             if (!err.response) {
                 message = 'No se pudo conectar con el servidor. Verifica tu conexión a internet.';
             } else if (errorText.includes('getaddrinfo')) {
                 message = 'El servidor no pudo conectar con un servicio externo. Inténtalo más tarde.';
+            } else if (errorText) {
+                message = errorText;
             }
             if (isAdmin) {
                 message += ` [${status ?? err.code} | ${errorText || err.message}]`;
@@ -182,12 +184,14 @@ function Productos() {
             const status = err.response?.status;
             const serverError = err.response?.data?.error;
             const errorText = typeof serverError === 'string' ? serverError : '';
-            let message = 'Error cargar los productos.';
+            let message = modalMode === 'CREATE' ? 'Error al crear el producto.' : 'Error al actualizar el producto.';
 
             if (!err.response) {
                 message = 'No se pudo conectar con el servidor. Verifica tu conexión a internet.';
             } else if (errorText.includes('getaddrinfo')) {
                 message = 'El servidor no pudo conectar con un servicio externo. Inténtalo más tarde.';
+            } else if (errorText) {
+                message = errorText;
             }
             if (isAdmin) {
                 message += ` [${status ?? err.code} | ${errorText || err.message}]`;
@@ -215,6 +219,7 @@ function Productos() {
 
     // Abrir confirmación de eliminación
     const handleOpenDelete = (producto) => {
+        showMessage('', '');
         setProductoToDelete(producto);
         setDeleteModalOpen(true);
     };
@@ -228,16 +233,20 @@ function Productos() {
             await client.delete(`/productos/${productoToDelete.id_producto}`);
             setProductos((prev) => prev.filter((p) => p.id_producto !== productoToDelete.id_producto));
             showMessage('success', 'Producto eliminado exitosamente.');
+            setDeleteModalOpen(false);
+            setProductoToDelete(null);
         } catch (err) {
             const status = err.response?.status;
             const serverError = err.response?.data?.error;
             const errorText = typeof serverError === 'string' ? serverError : '';
-            let message = 'Error cargar los productos.';
+            let message = 'Error al eliminar el producto.';
 
             if (!err.response) {
                 message = 'No se pudo conectar con el servidor. Verifica tu conexión a internet.';
             } else if (errorText.includes('getaddrinfo')) {
                 message = 'El servidor no pudo conectar con un servicio externo. Inténtalo más tarde.';
+            } else if (errorText) {
+                message = errorText;
             }
             if (isAdmin) {
                 message += ` [${status ?? err.code} | ${errorText || err.message}]`;
@@ -245,8 +254,6 @@ function Productos() {
             showMessage('error', message);
         } finally {
             setActionLoading(false);
-            setDeleteModalOpen(false);
-            setProductoToDelete(null);
         }
     };
 
@@ -258,9 +265,9 @@ function Productos() {
             case 'nombre':
                 return normalizar(item.nombre);
             case 'categoria':
-                return normalizar(item.tipo_categoria);
+                return normalizar(item.categoria || categoriaMap[item.id_categoria]?.nombre || '');
             case 'marca':
-                return normalizar(item.direccion);
+                return normalizar(item.marca);
             case 'modelo':
                 return normalizar(item.modelo);
             default:
@@ -387,7 +394,7 @@ function Productos() {
                             <span>Actualizar</span>
                         </button>
 
-                        {['admin', 'gerente'].includes(usuario?.rol) && (
+                        {isAdmin && (
                             <button
                                 type="button"
                                 className="productos-btn productos-btn--primary"
@@ -551,11 +558,11 @@ function Productos() {
                         </div>
                         <h3 className="productos-empty__title">No se encontraron productos</h3>
                         <p className="productos-empty__desc">
-                            {search || filterCategoria !== 'ALL'
+                            {search || filterCategoria !== 'ALL' || filterMM !== 'ALL'
                                 ? 'No hay productos que coincidan con la búsqueda o filtro aplicado.'
                                 : 'Aún no hay productos registrados en el catálogo.'}
                         </p>
-                        {['admin', 'gerente'].includes(usuario?.rol) && (
+                        {isAdmin && (
                             <button
                                 type="button"
                                 className="productos-btn productos-btn--primary"
@@ -595,7 +602,7 @@ function Productos() {
                                             {prods.length} {prods.length === 1 ? 'producto' : 'productos'}
                                         </span>
 
-                                        {['admin', 'gerente'].includes(usuario?.rol) && (
+                                        {isAdmin && (
                                             <button
                                                 type="button"
                                                 className="productos-btn productos-btn--secondary"
@@ -636,7 +643,7 @@ function Productos() {
                                                     </div>
                                                 </div>
 
-                                                {['admin', 'gerente'].includes(usuario?.rol) && (
+                                                {isAdmin && (
                                                     <div style={{ display: 'flex', gap: '0.3rem' }}>
                                                         <button
                                                             type="button"
@@ -707,7 +714,7 @@ function Productos() {
                                         </div>
                                     </div>
 
-                                    {['admin', 'gerente'].includes(usuario?.rol) && (
+                                    {isAdmin && (
                                         <div className="productos-card__footer">
                                             <button
                                                 type="button"
@@ -752,7 +759,7 @@ function Productos() {
                                     {!isOnMobile && <SortHeader label="Categoría" sortKey="categoria" sort={sort} onSort={toggleSort} />}
                                     <SortHeader label="Marca" sortKey="marca" sort={sort} onSort={toggleSort} />
                                     <SortHeader label="Modelo" sortKey="modelo" sort={sort} onSort={toggleSort} />
-                                    {['admin', 'gerente'].includes(usuario?.rol) && <th>Acciones</th>}
+                                    {isAdmin && <th>Acciones</th>}
                                 </tr>
                             </thead>
                             <tbody>
@@ -782,7 +789,7 @@ function Productos() {
                                                 <span style={{ color: 'rgba(148, 163, 184, 0.4)' }}>—</span>
                                             )}
                                         </td>
-                                        {['admin', 'gerente'].includes(usuario?.rol) && (
+                                        {isAdmin && (
                                             <td>
                                                 <div style={{ display: 'flex', gap: '0.4rem' }}>
                                                     <button
@@ -844,6 +851,7 @@ function Productos() {
                             </div>
 
                             <form onSubmit={handleSubmit}>
+                                {alerta}
                                 <div className="productos-form-group">
                                     <label className="productos-form-label">Categoría *</label>
                                     <select
@@ -869,6 +877,7 @@ function Productos() {
                                         placeholder="Ej. Laptop Latitude 5420, Switch Gigabit 24 Puertos..."
                                         value={nombre}
                                         onChange={(e) => setNombre(e.target.value)}
+                                        maxLength={150}
                                         required
                                         autoFocus
                                     />
@@ -883,6 +892,7 @@ function Productos() {
                                             placeholder="Ej. Dell, HP, Cisco..."
                                             value={marca}
                                             onChange={(e) => setMarca(e.target.value)}
+                                            maxLength={80}
                                         />
                                     </div>
                                     <div className="productos-form-group">
@@ -893,6 +903,7 @@ function Productos() {
                                             placeholder="Ej. SG350-28P, ProBook 450..."
                                             value={modelo}
                                             onChange={(e) => setModelo(e.target.value)}
+                                            maxLength={80}
                                         />
                                     </div>
                                 </div>
@@ -950,6 +961,7 @@ function Productos() {
                                 </button>
                             </div>
                             <div className="productos-modal-delete__content">
+                                {alerta}
                                 <p className="productos-modal-delete__text">
                                     ¿Estás seguro de eliminar el producto "<strong>{productoToDelete?.nombre}</strong> · <strong>{productoToDelete?.marca}</strong> · <strong>{productoToDelete?.modelo}</strong>"?
                                 </p>
