@@ -16,6 +16,7 @@ import productoRoutes from './routes/producto.routes.js';
 import proveedorRoutes from './routes/proveedor.routes.js';
 import ticketRoutes from './routes/ticket.routes.js';
 import usuarioRoutes from './routes/usuario.routes.js';
+import backupRoutes from './routes/backup.routes.js';
 import { verificarToken } from './middlewares/auth.middleware.js';
 import { csrfProtection } from './middlewares/csrf.middleware.js';
 import { apiRateLimiter } from './middlewares/rateLimit.middleware.js';
@@ -94,6 +95,7 @@ app.use('/api/productos', productoRoutes);
 app.use('/api/proveedores', proveedorRoutes);
 app.use('/api/tickets', ticketRoutes);
 app.use('/api/usuarios', usuarioRoutes);
+app.use('/api/respaldos', backupRoutes);
 app.get('/api/events/stream', verificarToken, eventStream);
 
 app.use((req, res) => res.status(404).json({ error: 'Ruta no encontrada' }));
