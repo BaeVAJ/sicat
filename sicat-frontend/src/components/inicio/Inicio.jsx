@@ -517,7 +517,11 @@ function Inicio() {
                                             Crear Ticket
                                         </button>
                                     </div>
-                                ) : (
+                                ) : ticketsPendientes.length === 0 ? (
+                                    <div className="simple-empty">
+                                        <p>No tienes ningún ticket de soporte pendiente.</p>
+                                    </div>
+                                ) : ticketsPendientes.length > 0 &&(
                                     ticketsPendientes.slice(0, 5).map(t => (
                                         <div
                                             key={t.id_ticket}
