@@ -40,6 +40,7 @@ export function crearErrorDominio(mensaje, status = 400, extras = {}) {
 
 const PG_ERROR_MAP = {
   '22P02': { status: 400, error: 'Parámetro o formato de dato inválido' },
+  '22001': { status: 400, error: 'Uno de los campos excede la longitud máxima permitida' },
   '22007': { status: 400, error: 'Formato de fecha u hora inválido' },
   '22008': { status: 400, error: 'Formato de fecha u hora inválido' },
   '23502': { status: 400, error: 'Faltan campos obligatorios' },
