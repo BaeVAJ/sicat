@@ -183,9 +183,8 @@ export async function update(req, res) {
   const { cantidad_disponible, cantidad_minima, id_producto, id_departamento } = req.body;
   try {
     const deptoToken = Number(req.usuario?.id_departamento);
-    const esSistemas = deptoToken === DEPARTAMENTO_SISTEMAS;
-    const departamentoUsuario = esSistemas ? Number(id_departamento) : deptoToken;
-    if (!Number.isInteger(departamentoUsuario) || departamentoUsuario <= 0) {
+    const esSistemasOAdmin = deptoToken === DEPARTAMENTO_SISTEMAS || req.usuario?.rol === 'admin';
+    if (!esSistemasOAdmin && (!Number.isInteger(deptoToken) || deptoToken <= 0)) {
       return res.status(403).json({ error: 'Tu usuario no tiene un departamento asignado' });
     }
 
@@ -194,12 +193,29 @@ export async function update(req, res) {
     }
     const idInventario = Number(req.params.id);
 
-    const departamentoSolicitado = id_departamento == null ? null : Number(id_departamento);
-    if (departamentoSolicitado != null && departamentoSolicitado !== departamentoUsuario && !esSistemas) {
-      return res.status(403).json({ error: 'Solo puedes modificar el inventario de tu departamento' });
+    const tieneDeptoBody = id_departamento != null && String(id_departamento).trim() !== '';
+    let departamentoSolicitado = null;
+    if (tieneDeptoBody) {
+      if (!esEnteroPositivo(id_departamento)) {
+        return res.status(400).json({ error: 'El id de departamento no es válido' });
+      }
+      departamentoSolicitado = Number(id_departamento);
+      if (!esSistemasOAdmin && departamentoSolicitado !== deptoToken) {
+        return res.status(403).json({ error: 'Solo puedes modificar el inventario de tu departamento' });
+      }
     }
 
     if (!validarCantidades(res, [['cantidad_disponible', cantidad_disponible], ['cantidad_minima', cantidad_minima]])) return;
+
+    const whereDepto = esSistemasOAdmin ? '' : 'AND id_departamento = $6';
+    const params = [
+      id_producto ?? null,
+      departamentoSolicitado,
+      cantidad_disponible ?? null,
+      cantidad_minima ?? null,
+      idInventario,
+    ];
+    if (!esSistemasOAdmin) params.push(deptoToken);
 
     const { rows } = await pool.query(`
       UPDATE INVENTARIO
@@ -208,10 +224,9 @@ export async function update(req, res) {
           cantidad_disponible = COALESCE($3, cantidad_disponible),
           cantidad_minima     = COALESCE($4, cantidad_minima)
       WHERE id_inventario = $5
-        AND id_departamento = $6
+        ${whereDepto}
       RETURNING *
-    `, [id_producto ?? null, departamentoSolicitado, cantidad_disponible ?? null,
-      cantidad_minima ?? null, idInventario, departamentoUsuario]);
+    `, params);
     if (!rows[0]) return res.status(404).json({ error: 'Inventario no encontrado' });
     publish('inventory.updated', rows[0]);
     res.json(rows[0]);
@@ -221,19 +236,23 @@ export async function update(req, res) {
 export async function create(req, res) {
   const { id_producto, id_departamento, cantidad_disponible = 0, cantidad_minima = 1 } = req.body;
   const department = Number(req.usuario?.id_departamento);
-  const esSistemas = (department === DEPARTAMENTO_SISTEMAS);
+  const esSistemasOAdmin = department === DEPARTAMENTO_SISTEMAS || req.usuario?.rol === 'admin';
 
-  if (!Number.isInteger(department) || department <= 0)
+  if (!esSistemasOAdmin && (!Number.isInteger(department) || department <= 0))
     return res.status(403).json({ error: 'Tu usuario no tiene un departamento asignado' });
-  
-      // Si el usuario no es de sistemas, solo puede crear inventario para su propio departamento
-  if ((id_departamento != null && Number(id_departamento) !== department) && !esSistemas)
+
+  const tieneDeptoBody = id_departamento != null && String(id_departamento).trim() !== '';
+  if ((tieneDeptoBody && Number(id_departamento) !== department) && !esSistemasOAdmin)
     return res.status(403).json({ error: 'Solo puedes modificar el inventario de tu departamento' });
-  
-  if (id_producto == null || !esEnteroPositivo(id_producto))
-    return res.status(400).json({ error: 'Producto y departamento son obligatorios' });
+
+  const deptoFinal = esSistemasOAdmin && tieneDeptoBody
+    ? Number(id_departamento)
+    : department;
+
+  if (!esEnteroPositivo(id_producto) || !esEnteroPositivo(deptoFinal))
+    return res.status(400).json({ error: 'Producto y departamento válidos son obligatorios' });
   if (!validarCantidades(res, [['cantidad_disponible', cantidad_disponible], ['cantidad_minima', cantidad_minima]])) return;
-  
+
   try {
     const { rows } = await pool.query(`
       INSERT INTO INVENTARIO (id_producto, id_departamento, cantidad_disponible, cantidad_minima)
@@ -245,7 +264,7 @@ export async function create(req, res) {
         cantidad_minima     = COALESCE(EXCLUDED.cantidad_minima, INVENTARIO.cantidad_minima)
       RETURNING *;
 
-    `, [Number(id_producto), Number(id_departamento), Number(cantidad_disponible), Number(cantidad_minima)]);
+    `, [Number(id_producto), deptoFinal, Number(cantidad_disponible), Number(cantidad_minima)]);
     publish('inventory.created', rows[0]);
     res.status(201).json(rows[0]);
   } catch (err) {
@@ -257,19 +276,19 @@ export async function create(req, res) {
 export async function remove(req, res) {
   try {
     const departamentoUsuario = Number(req.usuario?.id_departamento);
-    if (!Number.isInteger(departamentoUsuario) || departamentoUsuario <= 0) {
+    const esSistemasOAdmin = departamentoUsuario === DEPARTAMENTO_SISTEMAS || req.usuario?.rol === 'admin';
+    if (!esSistemasOAdmin && (!Number.isInteger(departamentoUsuario) || departamentoUsuario <= 0)) {
       return res.status(403).json({ error: 'Tu usuario no tiene un departamento asignado' });
     }
     if (!esEnteroPositivo(req.params.id)) {
       return res.status(400).json({ error: 'El id de inventario no es válido' });
     }
-    const esSistemas = departamentoUsuario === DEPARTAMENTO_SISTEMAS;
     const { rows } = await pool.query(`
       DELETE FROM INVENTARIO
       WHERE id_inventario = $1
-        ${esSistemas ? '' : 'AND id_departamento = $2'}
+        ${esSistemasOAdmin ? '' : 'AND id_departamento = $2'}
       RETURNING *
-    `, esSistemas ? [Number(req.params.id)] : [Number(req.params.id), departamentoUsuario]);
+    `, esSistemasOAdmin ? [Number(req.params.id)] : [Number(req.params.id), departamentoUsuario]);
     if (!rows[0]) return res.status(404).json({ error: 'Inventario no encontrado' });
     publish('inventory.deleted', rows[0]);
     res.json({ mensaje: 'Inventario eliminado correctamente' });
