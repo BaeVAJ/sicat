@@ -676,7 +676,7 @@
 .asig-request-card__urgent{
     font-size:0.6rem;
     font-weight:700;
-    letter-spacing:0.08;
+    letter-spacing: 0.08em;
     padding: 0.15rem 0.45rem;
     border-radius:5px;
     color:#fca5a5;

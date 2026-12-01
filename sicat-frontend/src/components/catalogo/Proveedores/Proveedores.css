@@ -394,7 +394,7 @@
 }
 
 .prov-badge--cheque{
-    background:rgba(139, 92, 256,0.15);
+    background: rgba(139, 92, 246, 0.15);
     color:#a78bfa;
     border: 2px solid rgba(139, 92, 246, 0.25);
 }
