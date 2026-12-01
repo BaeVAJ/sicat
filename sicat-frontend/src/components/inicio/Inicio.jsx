@@ -161,10 +161,13 @@ function Inicio() {
                 }
             } else {
                 // usuario
-                const res = await client.get('/tickets');
-                if (Array.isArray(res.data)) {
-                    setTickets(res.data);
-                }
+                const [tickRes, pedRes] = await Promise.all([
+                    client.get('/tickets'),
+                    client.get('/pedidos')
+                ]);
+
+                setTickets(Array.isArray(tickRes.data) ? tickRes.data : []);
+                setPedido(Array.isArray(pedRes.data) ? pedRes.data : []);
             }
         } catch (err) {
             console.error('Error cargando datos del dashboard:', err);
@@ -564,6 +567,47 @@ function Inicio() {
                                 )}
                             </div>
                         </div>
+                        
+                        <div style={{ padding: 20 }} />
+                        {asignacionesPendientes.length > 0 && (
+                            <div className="simple-box">
+                                <div className="simple-box__header">
+                                    <h3>Pedidos Pendientes ({asignacionesPendientes.length})</h3>
+                                    <button className="simple-box__link" onClick={() => navigate('/asignaciones')}>
+                                        Ver todos {icons.arrowRight}
+                                    </button>
+
+                                </div>
+                                <div className="simple-list">
+                                    {
+                                        asignacionesPendientes.slice(0, 5).map(p => (
+
+                                            <div
+                                                key={p.id_pedido}
+                                                className="simple-item"
+                                                onClick={() => navigate('/asignaciones?tab=solicitudes')}
+                                            >
+                                                <div className="simple-item__left">
+                                                    <span className="simple-item__id">#{p.id_pedido}</span>
+                                                    <div className="simple-item__meta">
+                                                        <span className="simple-item__title">{p.descripcion_material}</span>
+                                                        <span className="simple-item__sub"> </span>
+                                                    </div>
+                                                </div>
+                                                <div className="simple-item__right">
+                                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                                        <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                                                    </svg>
+                                                    <span className="simple-item__title">
+                                                        {p.departamento || 'General'}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        ))
+                                    }
+                                </div>
+                            </div>
+                        )}
                     </div>
                 )}
             </div>
