@@ -497,7 +497,6 @@ function Inicio() {
                             </button>
                         </div>
 
-                        {/*Tickets Recientes Usuario */}
                         <div className="simple-box">
                             <div className="simple-box__header">
                                 <h3>Tickets pendientes</h3>
