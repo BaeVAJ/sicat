@@ -2,6 +2,7 @@ import eventBus from '../services/eventBus.js';
 
 const conexionesPorUsuario = new Map();
 const MAX_CONEXIONES_POR_USUARIO = 5;
+export const HEARTBEAT_INTERVAL_MS = 30000;
 
 function cerrarEntradaStream(entrada) {
   try {
@@ -15,6 +16,32 @@ function cerrarEntradaStream(entrada) {
   } catch {
     // Ignorar error si el socket ya cerró
   }
+}
+
+function cerrarEntradaSilenciosa(entrada) {
+  entrada.cleanup();
+  try {
+    if (!entrada.res.writableEnded) {
+      entrada.res.end();
+    }
+  } catch {
+    // Ignorar error si el socket ya cerró
+  }
+}
+
+/**
+ * Cierra todos los streams SSE activos al apagar o reiniciar el servidor sin revocar sesión,
+ * permitiendo que los clientes reconecten automáticamente con backoff.
+ */
+export function cerrarTodosLosStreams() {
+  const todas = [];
+  for (const entradas of conexionesPorUsuario.values()) {
+    for (const entrada of entradas) {
+      todas.push(entrada);
+    }
+  }
+  todas.forEach(cerrarEntradaSilenciosa);
+  return todas.length;
 }
 
 /**
@@ -60,8 +87,14 @@ export function stream(req, res) {
     conexionesPorUsuario.set(userId, activas);
   }
 
-  res.setHeader('Content-Type', 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache');
+  req.setTimeout?.(0);
+  res.setTimeout?.(0);
+  req.socket?.setTimeout?.(0);
+  req.socket?.setKeepAlive?.(true, HEARTBEAT_INTERVAL_MS);
+  req.socket?.setNoDelay?.(true);
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
   res.setHeader('X-Accel-Buffering', 'no');
   res.flushHeaders?.();
@@ -97,6 +130,10 @@ export function stream(req, res) {
   const cleanup = () => {
     if (cerrado) return;
     cerrado = true;
+    req.off?.('close', cleanup);
+    req.off?.('aborted', cleanup);
+    res.off?.('close', cleanup);
+    res.off?.('error', cleanup);
     if (heartbeat) clearInterval(heartbeat);
     if (send) eventBus.off('event', send);
     const setUsuario = conexionesPorUsuario.get(userId);
@@ -135,7 +172,11 @@ export function stream(req, res) {
     } catch {
       cleanup();
     }
-  }, 25000);
+  }, HEARTBEAT_INTERVAL_MS);
+  heartbeat.unref?.();
 
   req.on('close', cleanup);
+  req.on('aborted', cleanup);
+  res.on('close', cleanup);
+  res.on('error', cleanup);
 }
