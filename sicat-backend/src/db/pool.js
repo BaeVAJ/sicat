@@ -57,13 +57,13 @@ pool.connect(async (err, client, release) => {
         try {
           await client.query(`ALTER TYPE uso_cfdi_t ADD VALUE IF NOT EXISTS '${val}';`);
         } catch {
-          // Ya existe o no necesario
+          
         }
       }
     } catch (colErr) {
       console.warn('Aviso al verificar esquema de FACTURA:', colErr.message);
     } finally {
-      release(); // libera el cliente de vuelta al pool
+      release(); 
     }
     
   }
