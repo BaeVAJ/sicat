@@ -124,9 +124,7 @@ function RespaldoBD() {
               </span>
               Respaldo de Base de Datos
             </h1>
-            <p className="rbd-header__subtitle">
-              Exportación portable PostgreSQL (.sql) en modo solo lectura · Admin Sistemas
-            </p>
+            
           </div>
 
           <div className="rbd-header__actions">
@@ -327,6 +325,38 @@ function RespaldoBD() {
           </div>
         </div>
 
+        <section className="rbd-notes-bar" aria-label="Notas operativas">
+          <div className="rbd-note-card">
+            <h2 className="rbd-note-card__title">Contraseñas</h2>
+            <p className="rbd-note-card__text">
+              El respaldo completo incluye datos operativos y hashes bcrypt de{' '}
+              usuarios.
+            </p>
+          </div>
+
+          <div className="rbd-note-card">
+            <h2 className="rbd-note-card__title">Supabase Storage</h2>
+            <p className="rbd-note-card__text">
+              Los PDF y XML de facturas viven en el bucket de Storage (PostgreSQL solo guarda sus URLs);
+              al cambiar de proveedor respalda también ese bucket.
+            </p>
+          </div>
+
+          <div className="rbd-note-card">
+            <div className="rbd-note-card__head">
+              <h2 className="rbd-note-card__title">Restauración</h2>
+              <button
+                type="button"
+                className="rbd-copy-btn"
+                onClick={() => void handleCopyCommand()}
+              >
+                {copiedCmd ? 'Copiado' : 'Copiar'}
+              </button>
+            </div>
+            <pre className="rbd-code">{COMANDO_RESTAURACION}</pre>
+          </div>
+        </section>
+
         {/* ── Tabla principal estilo SICAT ── */}
         <section className="rbd-table-wrap">
           <div className="rbd-table-meta">
@@ -383,37 +413,7 @@ function RespaldoBD() {
         </section>
 
         {/* ── Franja inferior compacta de notas operativas ── */}
-        <section className="rbd-notes-bar" aria-label="Notas operativas">
-          <div className="rbd-note-card">
-            <h2 className="rbd-note-card__title">Confidencialidad</h2>
-            <p className="rbd-note-card__text">
-              El respaldo completo incluye datos operativos y hashes <code>bcrypt</code> de{' '}
-              <code>usuarios</code>. Resguárdalo en un almacenamiento seguro.
-            </p>
-          </div>
-
-          <div className="rbd-note-card">
-            <h2 className="rbd-note-card__title">Supabase Storage</h2>
-            <p className="rbd-note-card__text">
-              Los PDF y XML de facturas viven en el bucket de Storage (PostgreSQL solo guarda sus URLs);
-              al cambiar de proveedor respalda también ese bucket.
-            </p>
-          </div>
-
-          <div className="rbd-note-card">
-            <div className="rbd-note-card__head">
-              <h2 className="rbd-note-card__title">Restauración rápida</h2>
-              <button
-                type="button"
-                className="rbd-copy-btn"
-                onClick={() => void handleCopyCommand()}
-              >
-                {copiedCmd ? 'Copiado' : 'Copiar'}
-              </button>
-            </div>
-            <pre className="rbd-code">{COMANDO_RESTAURACION}</pre>
-          </div>
-        </section>
+        
       </div>
     </Layout>
   );
