@@ -64,10 +64,15 @@ export async function create(req, res) {
   if (!fecha_limite || !/^\d{4}-\d{2}-\d{2}$/.test(fecha_limite)) {
     return res.status(400).json({ error: 'La fecha límite es obligatoria y debe ser válida' });
   }
-  const fechaLimite = new Date(`${fecha_limite}T00:00:00`);
-  const hoy = new Date();
-  hoy.setHours(0, 0, 0, 0);
-  if (Number.isNaN(fechaLimite.getTime()) || fechaLimite < hoy) {
+  const [anio, mes, dia] = fecha_limite.split('-').map(Number);
+  const fechaCheck = new Date(Date.UTC(anio, mes - 1, dia));
+  const esCalendarioValido =
+    fechaCheck.getUTCFullYear() === anio &&
+    fechaCheck.getUTCMonth() === mes - 1 &&
+    fechaCheck.getUTCDate() === dia;
+  const tz = process.env.APP_TIMEZONE || 'America/Mexico_City';
+  const hoyStr = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
+  if (!esCalendarioValido || fecha_limite < hoyStr) {
     return res.status(400).json({ error: 'La fecha límite no puede ser anterior al día actual' });
   }
 

@@ -1019,8 +1019,23 @@ export async function getUrlComplemento(req, res) {
       [id]
     );
     if (!rows[0]) return res.status(404).json({ error: 'Complemento de pago no encontrado' });
-    const pdfUrl = rows[0].url_pdf ? await obtenerUrlFirmada(rows[0].url_pdf, 3600) : null;
-    const xmlUrl = rows[0].url_xml ? await obtenerUrlFirmada(rows[0].url_xml, 3600, { download: true }) : null;
+
+    let pdfUrl = null;
+    let xmlUrl = null;
+    if (rows[0].url_pdf) {
+      try {
+        pdfUrl = await obtenerUrlFirmada(rows[0].url_pdf, 3600);
+      } catch (e) {
+        console.warn('Error firmando URL de PDF del complemento:', e.message);
+      }
+    }
+    if (rows[0].url_xml) {
+      try {
+        xmlUrl = await obtenerUrlFirmada(rows[0].url_xml, 3600, { download: true });
+      } catch (e) {
+        console.warn('Error firmando URL de XML del complemento:', e.message);
+      }
+    }
 
     if (tipoSolicitado === 'xml') {
       if (!xmlUrl) return res.status(404).json({ error: 'No hay archivo XML disponible' });

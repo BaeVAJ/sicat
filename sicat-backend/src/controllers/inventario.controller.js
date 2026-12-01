@@ -44,7 +44,7 @@ export async function getAll(req, res){
 export async function getByDpt(req, res) {
   try {
     const departamentoUsuario = Number(req.usuario?.id_departamento);
-    const esSistemas = departamentoUsuario === DEPARTAMENTO_SISTEMAS;
+    const tieneAccesoGlobal = req.usuario?.rol === 'admin' || departamentoUsuario === DEPARTAMENTO_SISTEMAS;
     const { rows } = await pool.query(`
       SELECT i.*, pr.nombre AS producto, pr.marca, pr.modelo,
              d.nombre AS departamento, e.nombre AS empresa
@@ -52,9 +52,9 @@ export async function getByDpt(req, res) {
       JOIN PRODUCTO     pr ON i.id_producto     = pr.id_producto
       JOIN DEPARTAMENTO d  ON i.id_departamento = d.id_departamento
       JOIN EMPRESA       e ON d.id_empresa      = e.id_empresa
-      WHERE ${esSistemas ? 'TRUE' : 'i.id_departamento = $1'}
+      WHERE ${tieneAccesoGlobal ? 'TRUE' : 'i.id_departamento = $1'}
       ORDER BY e.nombre, d.nombre, pr.nombre
-    `, esSistemas ? [] : [departamentoUsuario || 0]);
+    `, tieneAccesoGlobal ? [] : [departamentoUsuario || 0]);
     res.json(rows);
   } catch (err) { enviarErrorServidor(res, err, 'getByDpt'); }
 }
@@ -62,12 +62,12 @@ export async function getByDpt(req, res) {
 export async function getByDepartamento(req, res) {
   try {
     const departamentoUsuario = Number(req.usuario?.id_departamento);
-    const esSistemas = departamentoUsuario === DEPARTAMENTO_SISTEMAS;
+    const tieneAccesoGlobal = req.usuario?.rol === 'admin' || departamentoUsuario === DEPARTAMENTO_SISTEMAS;
     if (!esEnteroPositivo(req.params.id)) {
       return res.status(400).json({ error: 'El id de departamento no es válido' });
     }
     const departamentoSolicitado = Number(req.params.id);
-    if (!esSistemas && departamentoSolicitado !== departamentoUsuario) {
+    if (!tieneAccesoGlobal && departamentoSolicitado !== departamentoUsuario) {
       return res.status(403).json({ error: 'Solo puedes consultar el inventario de tu departamento' });
     }
     const { rows } = await pool.query(`
@@ -83,16 +83,17 @@ export async function getByDepartamento(req, res) {
 
 export async function getAlertas(req, res) {
   try {
-    const esSistemas = Number(req.usuario?.id_departamento) === DEPARTAMENTO_SISTEMAS;
+    const departamentoUsuario = Number(req.usuario?.id_departamento);
+    const tieneAccesoGlobal = req.usuario?.rol === 'admin' || departamentoUsuario === DEPARTAMENTO_SISTEMAS;
     const { rows } = await pool.query(`
       SELECT i.*, pr.nombre AS producto, d.nombre AS departamento
       FROM INVENTARIO i
       JOIN PRODUCTO     pr ON i.id_producto     = pr.id_producto
       JOIN DEPARTAMENTO d  ON i.id_departamento = d.id_departamento
       WHERE i.cantidad_disponible <= i.cantidad_minima
-        ${esSistemas ? '' : 'AND i.id_departamento = $1'}
+        ${tieneAccesoGlobal ? '' : 'AND i.id_departamento = $1'}
       ORDER BY i.cantidad_disponible ASC
-    `, esSistemas ? [] : [Number(req.usuario?.id_departamento) || 0]);
+    `, tieneAccesoGlobal ? [] : [departamentoUsuario || 0]);
     res.json(rows);
   } catch (err) { enviarErrorServidor(res, err, 'getAlertas'); }
 }
