@@ -17,11 +17,13 @@ import proveedorRoutes from './routes/proveedor.routes.js';
 import ticketRoutes from './routes/ticket.routes.js';
 import usuarioRoutes from './routes/usuario.routes.js';
 import backupRoutes from './routes/backup.routes.js';
+import notificacionRoutes from './routes/notificacion.routes.js';
 import { verificarToken } from './middlewares/auth.middleware.js';
 import { csrfProtection } from './middlewares/csrf.middleware.js';
 import { apiRateLimiter } from './middlewares/rateLimit.middleware.js';
 import { stream as eventStream, cerrarTodosLosStreams } from './controllers/events.controller.js';
 import { iniciarLimpiezaPeriodicaSesiones } from './services/session.service.js';
+import { iniciarNotificacionesCorreo } from './services/emailNotification.service.js';
 import { enviarErrorInterno } from './utils/errorHandler.js';
 import { isDevelopment, isOriginAllowed } from './utils/origins.js';
 
@@ -97,6 +99,7 @@ app.use('/api/proveedores', proveedorRoutes);
 app.use('/api/tickets', ticketRoutes);
 app.use('/api/usuarios', usuarioRoutes);
 app.use('/api/respaldos', backupRoutes);
+app.use('/api/notificaciones', notificacionRoutes);
 app.get('/api/events/stream', verificarToken, eventStream);
 
 app.use((req, res) => res.status(404).json({ error: 'Ruta no encontrada' }));
@@ -118,6 +121,7 @@ app.use((err, _req, res, _next) => {
 });
 
 iniciarLimpiezaPeriodicaSesiones();
+iniciarNotificacionesCorreo();
 
 const server = app.listen(PORT, () => {
   console.log(`SICAT backend corriendo en http://localhost:${PORT}`);
