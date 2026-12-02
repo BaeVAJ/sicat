@@ -10,7 +10,8 @@
     "migrate:complementos": "node src/db/migrate_complementos_pago.js",
     "migrate:ppd": "node src/db/migrate_ppd_estado_cuenta.js",
     "migrate:factura-estado": "node src/db/migrate_factura_estado_trigger.js",
-    "migrate:sesiones": "node src/db/migrate_sesiones.js"
+    "migrate:sesiones": "node src/db/migrate_sesiones.js",
+    "migrate:notificaciones": "node src/db/migrate_notificacion_correo.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.112.4",
