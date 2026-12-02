@@ -129,10 +129,6 @@ function construirCorreoTicket(ticket, contexto) {
   return { subject, html };
 }
 
-/**
- * Envía una notificación por correo (vía Google Apps Script) cuando se crea un ticket.
- * Nunca lanza excepciones para no interrumpir la respuesta HTTP de creación del ticket.
- */
 export async function notificarTicketCreado(ticket) {
   try {
     if (!ticket || !estaEmailConfigurado()) {
