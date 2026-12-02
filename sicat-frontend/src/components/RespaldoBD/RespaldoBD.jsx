@@ -190,7 +190,7 @@ function RespaldoBD() {
               aria-label="Cerrar alerta"
               onClick={() => showMessage('', '')}
             >
-              &times;
+              ✕
             </button>
           </div>
         )}

@@ -749,7 +749,7 @@ function Facturas() {
                             />
                             {search && (
                                 <button type="button" className="facturas-search-clear" onClick={() => setSearch('')} aria-label="Limpiar búsqueda">
-                                    &times;
+                                    ✕
                                 </button>
                             )}
                         </div>

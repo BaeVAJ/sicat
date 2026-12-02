@@ -756,7 +756,7 @@ function Compras() {
                             value={search}
                             onChange={e => setSearch(e.target.value)}
                         />
-                        {search && <button className="compras-search-clear" onClick={() => setSearch('')}>&times;</button>}
+                        {search && <button className="compras-search-clear" onClick={() => setSearch('')}>✕</button>}
                     </div>
                     <select className="compras-select" value={filterProveedor} onChange={e => setFilterProveedor(e.target.value)}>
                         <option value="ALL">Todos los proveedores</option>
@@ -905,7 +905,7 @@ function Compras() {
                                     </svg>
                                     {modalMode === 'CREATE' ? 'Registrar Nueva Compra' : `Editar Compra #${idCompra}`}
                                 </h2>
-                                <button type="button" className="compras-modal__close" onClick={handleCloseModal} disabled={actionLoading}>&times;</button>
+                                <button type="button" className="compras-modal__close" onClick={handleCloseModal} disabled={actionLoading}>✕</button>
                             </div>
                             <form className="compras-form" onSubmit={handleSubmit}>
                                 {alerta}
@@ -1129,7 +1129,7 @@ function Compras() {
                                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
                                     Detalle de Compra {detailCompra && `#${detailCompra.id_compra}`}
                                 </h2>
-                                <button className="compras-modal__close" onClick={() => { setDetailCompra(null); setDetailLoading(false) }}>&times;</button>
+                                <button className="compras-modal__close" onClick={() => { setDetailCompra(null); setDetailLoading(false) }}>✕</button>
                             </div>
                             {detailLoading ? (
                                 <div className="compras-loading" style={{ padding: '20px' }}>
@@ -1294,7 +1294,7 @@ function Compras() {
                         <div className="compras-modal" onClick={e => e.stopPropagation()}>
                             <div className="compras-modal__header">
                                 <h2 className="compras-modal__title">Eliminar Compra <strong>#{deleteItem?.id_compra}</strong></h2>
-                                <button className="compras-modal__close" onClick={() => { setDeleteItem(null); setOpenDeleteModal(false) }}>&times;</button>
+                                <button className="compras-modal__close" onClick={() => { setDeleteItem(null); setOpenDeleteModal(false) }}>✕</button>
                             </div>
                             <p className="compras-modal__body--text">Estás seguro de que quieres eliminar esta compra?</p>
                             {alerta}

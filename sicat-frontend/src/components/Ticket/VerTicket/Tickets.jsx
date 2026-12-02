@@ -441,7 +441,7 @@ function Tickets() {
                             onClick={() => setError('')}
                             style={{ background: 'none', border: 'none', color: 'inherit', marginLeft: 'auto', cursor: 'pointer' }}
                         >
-                            &times;
+                            ✕
                         </button>
                     </div>
                 )}
@@ -458,7 +458,7 @@ function Tickets() {
                             onClick={() => setSuccess('')}
                             style={{ background: 'none', border: 'none', color: 'inherit', marginLeft: 'auto', cursor: 'pointer' }}
                         >
-                            &times;
+                            ✕
                         </button>
                     </div>
                 )}

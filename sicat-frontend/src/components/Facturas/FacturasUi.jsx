@@ -137,7 +137,7 @@ export function Alert({ type, onClose, compact = false, children }) {
                 <span>{children}</span>
             </div>
             <button type="button" className="facturas-alert__close" onClick={onClose} aria-label={compact ? 'Cerrar' : 'Cerrar alerta'}>
-                {compact ? '&times;' : <Icon name="close" />}
+                {compact ? '✕' : <Icon name="close" />}
             </button>
         </div>
     );
@@ -214,7 +214,7 @@ export function Modal({ title, subtitle, label, onClose, busy = false, maxWidth,
                         {subtitle}
                     </div>
                     <button type="button" className="facturas-modal__close" onClick={onClose} disabled={busy} aria-label="Cerrar">
-                        {svgClose ? <Icon name="close" size={18} round /> : '&times;'}
+                        {svgClose ? <Icon name="close" size={18} round /> : '✕'}
                     </button>
                 </div>
                 {children}
@@ -330,7 +330,7 @@ export function FileDropzone({
                         onRemove();
                     }}
                 >
-                    &times;
+                    ✕
                 </button>
             ) : existing && (
                 <div className="facturas-dropzone__actions" onClick={(e) => e.stopPropagation()}>

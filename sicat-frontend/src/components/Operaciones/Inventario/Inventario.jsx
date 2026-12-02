@@ -1025,7 +1025,7 @@ function Inventario() {
                                     onClick={() => setFacturasModal(null)}
                                     aria-label="Cerrar"
                                 >
-                                    &times;
+                                    ✕
                                 </button>
                             </div>
 
