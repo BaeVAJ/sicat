@@ -230,6 +230,20 @@ CREATE TABLE SESIONES (
         REFERENCES USUARIOS(id_usuario) ON DELETE CASCADE
 );
 
+CREATE TABLE NOTIFICACION_CORREO (
+    id_notificacion SERIAL PRIMARY KEY,
+    id_usuario      INT,
+    correo          VARCHAR(254),
+    nombre          VARCHAR(120),
+    creado_en       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT fk_usuarioNC FOREIGN KEY (id_usuario)
+        REFERENCES USUARIOS(id_usuario) ON DELETE CASCADE,
+    CONSTRAINT chk_notificacion_correo_origen CHECK (
+        (id_usuario IS NOT NULL AND correo IS NULL)
+        OR (id_usuario IS NULL AND correo IS NOT NULL AND length(btrim(correo)) > 0)
+    )
+);
+
 -- ============================
 -- FUNCIONES Y TRIGGERS
 -- ============================
@@ -301,3 +315,5 @@ CREATE INDEX idx_pedido_material_id_usuario ON PEDIDO_MATERIAL (id_usuario);
 CREATE INDEX idx_asignacion_id_departamento ON ASIGNACION (id_departamento);
 CREATE INDEX idx_sesiones_usuario_activa    ON SESIONES (id_usuario) WHERE revocada_en IS NULL;
 CREATE INDEX idx_sesiones_expira            ON SESIONES (expira_en);
+CREATE UNIQUE INDEX uq_notificacion_correo_usuario ON NOTIFICACION_CORREO (id_usuario) WHERE id_usuario IS NOT NULL;
+CREATE UNIQUE INDEX uq_notificacion_correo_externo ON NOTIFICACION_CORREO (LOWER(correo)) WHERE id_usuario IS NULL;
