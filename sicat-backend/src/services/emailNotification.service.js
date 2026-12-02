@@ -3,9 +3,6 @@ import eventBus from './eventBus.js';
 
 let listenerRegistrado = false;
 
-/**
- * Indica si el webhook de Google Apps Script está configurado en las variables de entorno.
- */
 export function estaEmailConfigurado() {
   return Boolean(process.env.GAS_WEBHOOK_URL?.trim() && process.env.GAS_WEBHOOK_SECRET?.trim());
 }
@@ -54,13 +51,38 @@ async function obtenerContextoTicket(ticket) {
   return rows[0] || {};
 }
 
+function formatearFechaLimite(valor) {
+  if (!valor) return 'No especificada';
+
+  let anio;
+  let mes;
+  let dia;
+
+  if (valor instanceof Date && !Number.isNaN(valor.getTime())) {
+    anio = valor.getFullYear();
+    mes = valor.getMonth() + 1;
+    dia = valor.getDate();
+  } else {
+    const match = String(valor).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!match) return String(valor);
+    [, anio, mes, dia] = match.map(Number);
+  }
+
+  return new Intl.DateTimeFormat('es-MX', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(Date.UTC(anio, mes - 1, dia)));
+}
+
 function construirCorreoTicket(ticket, contexto) {
   const idTicket = ticket?.id_ticket ?? '';
   const esUrgente = Boolean(ticket?.urgente);
   const departamento = contexto?.departamento_nombre || (ticket?.id_departamento ? `Departamento #${ticket.id_departamento}` : 'Sin departamento');
   const usuarioNombre = contexto?.usuario_nombre || (ticket?.id_usuario ? `Usuario #${ticket.id_usuario}` : 'Usuario SICAT');
   const usuarioCorreo = contexto?.usuario_correo || '';
-  const fechaLimite = ticket?.fecha_limite ? String(ticket.fecha_limite).slice(0, 10) : 'No especificada';
+  const fechaLimite = formatearFechaLimite(ticket?.fecha_limite);
   const descripcion = ticket?.descripcion || 'Sin descripción';
 
   const subject = `[SICAT]${esUrgente ? ' [URGENTE]' : ''} Nuevo ticket #${idTicket}`;
@@ -115,11 +137,6 @@ function construirCorreoTicket(ticket, contexto) {
           <div style="font-size:12px;font-weight:700;text-transform:uppercase;color:#64748b;margin-bottom:6px;">Descripción</div>
           <div style="font-size:14px;line-height:1.55;color:#1e293b;white-space:pre-wrap;">${escapeHtml(descripcion)}</div>
         </div>
-      </td>
-    </tr>
-    <tr>
-      <td style="padding:14px 24px;background:#f8fafc;border-top:1px solid #e2e8f0;font-size:12px;color:#64748b;">
-        Notificación automática generada por SICAT al registrarse un nuevo ticket.
       </td>
     </tr>
   </table>
