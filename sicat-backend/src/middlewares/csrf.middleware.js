@@ -3,11 +3,6 @@ import { isOriginAllowed } from '../utils/origins.js';
 
 const METODOS_SEGUROS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
-/**
- * Protección anti-CSRF para peticiones mutadoras sobre /api/*.
- * Valida Origin/Referer contra la lista blanca, bloquea Sec-Fetch-Site cross-site
- * en modo same-site y exige cabecera personalizada en mutaciones autenticadas con cookie.
- */
 export function csrfProtection(req, res, next) {
   if (METODOS_SEGUROS.has(req.method)) {
     return next();
