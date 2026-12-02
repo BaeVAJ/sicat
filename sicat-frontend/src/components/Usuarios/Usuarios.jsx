@@ -3,6 +3,7 @@ import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import client from '../../api/client';
 import Layout from '../layout/Layout';
+import NotificacionesModal from './NotificacionesModal';
 import './Usuarios.css';
 
 function SortHeader({ label, sortKey, sort, onSort, className }) {
@@ -50,6 +51,7 @@ function Usuarios() {
 
     const [deleteModalOpen, setDeleteModalOpen] = useState(false);
     const [userToDelete, setUserToDelete] = useState(null);
+    const [notifModalOpen, setNotifModalOpen] = useState(false);
 
     const [message, setMessage] = useState({type:'', text:''});
 
@@ -473,6 +475,15 @@ function Usuarios() {
                             </svg>
                             <span>Refrescar</span>
                         </button>
+                        {isAdmin && (
+                            <button type="button" className="usr-btn usr-btn--secondary" onClick={() => setNotifModalOpen(true)}>
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                                    <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                                </svg>
+                                <span>Notificaciones</span>
+                            </button>
+                        )}
                         {isAdmin && (
                             <button type="button" className="usr-btn usr-btn--primary" onClick={handleOpenCreate}>
                                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
@@ -1105,6 +1116,14 @@ function Usuarios() {
                             </div>
                         </div>
                     </div>
+                )}
+
+                {isAdmin && notifModalOpen && (
+                    <NotificacionesModal
+                        onClose={() => setNotifModalOpen(false)}
+                        usuarios={usuarios}
+                        departamentoMap={departamentoMap}
+                    />
                 )}
             </div>
         </Layout>
