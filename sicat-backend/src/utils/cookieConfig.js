@@ -52,6 +52,14 @@ export function getClearCookieOptions() {
  * Extrae el token opaco de sesión desde las cookies de la petición.
  */
 export function getSessionTokenFromRequest(req) {
+
+  const authHeader = req.headers?.authorization;
+  if( typeof authHeader === 'string' && authHeader.startsWith('Bearer ')){
+    const bearer = authHeader.slice(7).trim();
+    if(bearer) return bearer;
+  }
+
+
   const cookieName = getSessionCookieName();
   return req.cookies?.[cookieName] || req.cookies?.[LEGACY_COOKIE_NAME] || null;
 }

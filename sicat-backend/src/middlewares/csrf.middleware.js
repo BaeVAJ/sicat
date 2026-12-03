@@ -31,9 +31,13 @@ export function csrfProtection(req, res, next) {
   }
 
   const tieneCookieSesion = Boolean(getSessionTokenFromRequest(req));
-  if (tieneCookieSesion && req.headers['x-sicat-client'] !== 'web') {
-    return res.status(403).json({ error: 'Cabecera de seguridad CSRF faltante o inválida' });
-  }
+  const clienteValido = ['web', 'mobile'].includes(String(req.headers['x-sicat-client'] || '').toLowerCase())
+
+  if (tieneCookieSesion && !clienteValido) {
+  return res.status(403).json({ error: 'Cabecera de seguridad CSRF faltante o inválida' });
+}
 
   return next();
 }
+
+

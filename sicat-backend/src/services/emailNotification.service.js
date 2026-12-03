@@ -106,8 +106,8 @@ function construirCorreoTicket(ticket, contexto) {
   <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e2e8f0;">
     <tr>
       <td style="padding:20px 24px;background:#1e293b;color:#f8fafc;">
-        <div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#94a3b8;font-weight:700;">• SICAT •</div>
-        <h1 style="margin:6px 0 0;font-size:20px;line-height:1.3;color:#ffffff;">Nuevo Ticket #${escapeHtml(idTicket)}</h1>
+        <div style="display:flex;justify-content:center;align-items:center;font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#94a3b8;font-weight:700;">• SICAT •</div>
+        <h1 style="display:flex;justify-content:center;align-items:center;margin:6px 0 0;font-size:20px;line-height:1.3;color:#ffffff;">Nuevo Ticket #${escapeHtml(idTicket)}</h1>
       </td>
     </tr>
     <tr>

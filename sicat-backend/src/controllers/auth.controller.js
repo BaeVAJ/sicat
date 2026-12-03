@@ -61,9 +61,10 @@ export async function login(req, res) {
     });
 
     res.cookie(getSessionCookieName(), rawToken, getSessionCookieOptions());
-
     const { contrasena: _, ...datos } = usuario;
-    return res.json({ usuario: datos });
+
+    const esMovil = String(req.headers['x-sicat-client'] || '').toLowerCase() === 'mobile';
+    return res.json(esMovil ? {usuario: datos, token: rawToken} : {usuario: datos});
   } catch (error) {
     return enviarErrorInterno(res, error, 'auth.login');
   }
