@@ -1,3 +1,5 @@
+import { isMobileApp} from './mobileAuth';
+
 const eventTypes = [
     'inventory.created',
     'inventory.updated',
@@ -157,6 +159,9 @@ function createConnection() {
 }
 
 export function subscribeToEvents(onEvent) {
+    if(isMobileApp() || typeof onEvent !== 'function'){
+        return () => {};
+    }
     if (typeof onEvent !== 'function') {
         return () => {};
     }

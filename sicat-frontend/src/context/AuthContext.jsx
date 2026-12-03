@@ -1,5 +1,7 @@
 import { createContext, useContext, useState, useEffect } from 'react';
 import client from '../api/client';
+import { clearMobileToken, setMobileToken, isMobileApp } from '../api/mobileAuth';
+import { registrarPushMovil, desregistrarPushMovil } from '../api/mobilePush';
 
 const AuthContext = createContext(null);
 
@@ -22,8 +24,13 @@ export function AuthProvider({ children }) {
     for (let intento = 1; intento <= maxIntentos; intento++) {
       try {
         const { data } = await client.post('/auth/login', { correo, contrasena });
-        setUsuario(data.usuario);
-        return data.usuario;
+        if (data.token && isMobileApp()) {
+          await setMobileToken(data.token);
+        }
+        if (data.usuario) {
+          setUsuario(data.usuario);
+          return data.usuario;
+        }
       } catch (err) {
         const status = err.response?.status;
         const msg = err.response?.data?.error || err.message || '';
@@ -48,20 +55,28 @@ export function AuthProvider({ children }) {
   }
 
   async function logout() {
-    try {
-      await client.post('/auth/logout');
-    } catch {
-      // Incluso si falla o la sesión ya expiró, limpiar el estado local
-    } finally {
-      setUsuario(null);
-    }
+  try {
+    await desregistrarPushMovil();
+    await client.post('/auth/logout');
+  } catch {
+    // Incluso si falla o la sesión ya expiró, limpiar el estado local
+  } finally {
+    await clearMobileToken();
+    setUsuario(null);
   }
+}
 
   useEffect(() => {
     queueMicrotask(() => {
       void cargarUsuario();
     });
   }, []);
+
+  useEffect(() => {
+    if (usuario && isMobileApp()) {
+      void registrarPushMovil();
+    }
+  }, [usuario]);
 
   return (
     <AuthContext.Provider value={{ usuario, cargando, cargarUsuario, login, logout }}>
