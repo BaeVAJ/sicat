@@ -3,6 +3,9 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import cookieParser from 'cookie-parser';
 
+import pushRoutes from './routes/push.routes.js';
+import { iniciarNotificacionesPush } from './services/pushNotification.service.js';
+
 import authRoutes from './routes/auth.routes.js';
 import asignacionRoutes from './routes/asignacion.routes.js';
 import categoriaRoutes from './routes/categoria.routes.js';
@@ -100,6 +103,7 @@ app.use('/api/tickets', ticketRoutes);
 app.use('/api/usuarios', usuarioRoutes);
 app.use('/api/respaldos', backupRoutes);
 app.use('/api/notificaciones', notificacionRoutes);
+app.use('/api/push', pushRoutes);
 app.get('/api/events/stream', verificarToken, eventStream);
 
 app.use((req, res) => res.status(404).json({ error: 'Ruta no encontrada' }));
@@ -122,6 +126,7 @@ app.use((err, _req, res, _next) => {
 
 iniciarLimpiezaPeriodicaSesiones();
 iniciarNotificacionesCorreo();
+iniciarNotificacionesPush();
 
 const server = app.listen(PORT, () => {
   console.log(`SICAT backend corriendo en http://localhost:${PORT}`);
