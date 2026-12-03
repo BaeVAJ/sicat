@@ -94,24 +94,41 @@ async function enviarMulticast(tokens, { title, body, route }) {
   }
 }
 
+async function obtenerNombreDepartamento(idDepartamento) {
+  if (!idDepartamento) return 'Sin departamento';
+  const { rows } = await pool.query(
+    'SELECT nombre FROM DEPARTAMENTO WHERE id_departamento = $1',
+    [Number(idDepartamento)]
+  );
+  return rows[0]?.nombre || `Departamento #${idDepartamento}`;
+}
+
 async function manejarEvento(event) {
   const tipo = event?.type;
   const payload = event?.payload || {};
 
   if (tipo === 'ticket.created') {
-    const tokens = await obtenerTokensSistemas();
+    const [tokens, depto] = await Promise.all([
+      obtenerTokensSistemas(),
+      obtenerNombreDepartamento(payload.id_departamento),
+    ]);
     const urg = payload.urgente ? ' [URGENTE]' : '';
+    const desc = String(payload.descripcion || 'Se registró un nuevo ticket de soporte.').trim();
     await enviarMulticast(tokens, {
       title: `Nuevo ticket #${payload.id_ticket ?? ''}${urg}`,
-      body: String(payload.descripcion || 'Se registró un nuevo ticket de soporte.').slice(0, 120),
+      body: `${depto}: ${desc}`.slice(0, 140),
       route: '/tickets',
     });
   } else if (tipo === 'material-request.created') {
-    const tokens = await obtenerTokensSistemas();
+    const [tokens, depto] = await Promise.all([
+      obtenerTokensSistemas(),
+      obtenerNombreDepartamento(payload.id_departamento),
+    ]);
     const urg = payload.urgente ? ' [URGENTE]' : '';
+    const desc = String(payload.descripcion_material || 'Solicitud pendiente de atención.').trim();
     await enviarMulticast(tokens, {
       title: `Nuevo pedido de material #${payload.id_pedido ?? ''}${urg}`,
-      body: String(payload.descripcion_material || 'Solicitud pendiente de atención.').slice(0, 120),
+      body: `${depto}: ${desc}`.slice(0, 140),
       route: '/asignaciones?tab=solicitudes',
     });
   } else if (tipo === 'ticket.updated' && payload.id_usuario) {
