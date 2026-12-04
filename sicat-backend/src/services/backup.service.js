@@ -1,7 +1,19 @@
 import pool from '../db/pool.js';
 
 const SCHEMA = 'public';
-const TABLAS_EXCLUIDAS_DATOS_DEFECTO = new Set(['sesiones']);
+const TABLAS_SENSIBLES = new Map([
+  ['sesiones', { clave: 'sesiones', motivo: 'sesiones activas' }],
+  ['dispositivos_push', { clave: 'push', motivo: 'tokens push FCM' }],
+]);
+
+function esTablaOmitida(nombreTabla, { soloEstructura = false, incluirSesiones = false, incluirPush = false } = {}) {
+  if (soloEstructura) return true;
+  const meta = TABLAS_SENSIBLES.get(String(nombreTabla || '').toLowerCase());
+  if (!meta) return false;
+  if (meta.clave === 'sesiones') return !incluirSesiones;
+  if (meta.clave === 'push') return !incluirPush;
+  return true;
+}
 
 function quoteIdent(ident) {
   return `"${String(ident).replace(/"/g, '""')}"`;
@@ -31,7 +43,8 @@ function formatSqlValue(value, dataType) {
   if (value instanceof Date) {
     if (Number.isNaN(value.getTime())) return 'NULL';
     if (dataType === 'date') {
-      return escapeSqlString(value.toISOString().slice(0, 10));
+      const pad = (n) => String(n).padStart(2, '0');
+      return escapeSqlString(`${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`);
     }
     return escapeSqlString(value.toISOString());
   }
@@ -54,8 +67,12 @@ export async function obtenerResumenBD() {
 
     const { rows: [stats] } = await client.query(`
       SELECT
+        current_setting('server_version') AS pg_version,
         (SELECT count(*)::int FROM pg_tables WHERE schemaname = $1) AS total_tablas,
         (SELECT count(*)::int FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = $1 AND t.typtype = 'e') AS total_enums,
+        (SELECT count(*)::int FROM pg_sequences WHERE schemaname = $1) AS total_secuencias,
+        (SELECT count(*)::int FROM pg_constraint con JOIN pg_class c ON c.oid = con.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND con.contype = 'f') AS total_fks,
+        (SELECT count(*)::int FROM pg_constraint con JOIN pg_class c ON c.oid = con.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND con.contype = 'c') AS total_checks,
         (SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = $1) AS total_funciones,
         (SELECT count(*)::int FROM pg_trigger tg JOIN pg_class c ON c.oid = tg.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND NOT tg.tgisinternal) AS total_triggers,
         (SELECT count(*)::int FROM pg_indexes WHERE schemaname = $1) AS total_indices,
@@ -83,11 +100,14 @@ export async function obtenerResumenBD() {
       );
       const registros = Number(cnt?.total) || 0;
       totalRegistros += registros;
+      const sens = TABLAS_SENSIBLES.get(t.tabla.toLowerCase()) || null;
       tablas.push({
         tabla: t.tabla,
         registros,
         tamano: t.tamano,
-        excluye_datos_por_defecto: TABLAS_EXCLUIDAS_DATOS_DEFECTO.has(t.tabla.toLowerCase()),
+        excluye_datos_por_defecto: Boolean(sens),
+        clave_exclusion: sens?.clave || null,
+        motivo_exclusion: sens?.motivo || null,
       });
     }
 
@@ -106,7 +126,7 @@ export async function obtenerResumenBD() {
 /**
  * Genera un respaldo SQL portable y consistente del esquema `public` usando únicamente consultas de solo lectura.
  */
-export async function generarRespaldoSQL({ soloEstructura = false, incluirSesiones = false } = {}) {
+export async function generarRespaldoSQL({ soloEstructura = false, incluirSesiones = false, incluirPush = false } = {}) {
   const client = await pool.connect();
   const lines = [];
   const ahoraIso = new Date().toISOString();
@@ -114,16 +134,22 @@ export async function generarRespaldoSQL({ soloEstructura = false, incluirSesion
   try {
     await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
 
+    const { rows: [verRow] } = await client.query("SELECT current_setting('server_version') AS pg_version");
+    const pgVersion = verRow?.pg_version || 'PostgreSQL';
+
     lines.push('-- ======================================================================');
     lines.push('-- SICAT — Respaldo portable de base de datos PostgreSQL (esquema public)');
+    lines.push(`-- Servidor origen: PostgreSQL ${pgVersion}`);
     lines.push(`-- Generado: ${ahoraIso}`);
     lines.push(`-- Modo: ${soloEstructura ? 'Solo estructura (sin datos)' : 'Estructura + datos'}`);
-    lines.push(`-- Datos de tabla sesiones: ${incluirSesiones && !soloEstructura ? 'Incluidos' : 'Omitidos (solo estructura)'}`);
-    lines.push('-- NOTA: Los archivos PDF y XML de facturas se almacenan en Supabase Storage.');
+    lines.push(`-- Datos de sesiones: ${incluirSesiones && !soloEstructura ? 'Incluidos' : 'Omitidos (solo estructura)'}`);
+    lines.push(`-- Datos de dispositivos_push (FCM): ${incluirPush && !soloEstructura ? 'Incluidos' : 'Omitidos (solo estructura)'}`);
+    lines.push('-- NOTA: Los archivos PDF y XML de facturas CFDI y complementos de pago (REP 2.0) se almacenan en Supabase Storage.');
     lines.push('-- ======================================================================');
     lines.push('');
     lines.push("SET client_encoding = 'UTF8';");
     lines.push('SET standard_conforming_strings = on;');
+    lines.push('SET search_path = public, pg_catalog;');
     lines.push('BEGIN;');
     lines.push('');
 
@@ -163,7 +189,7 @@ export async function generarRespaldoSQL({ soloEstructura = false, incluirSesion
       FROM pg_sequences s
       JOIN pg_class seq_cls ON seq_cls.relname = s.sequencename
       JOIN pg_namespace seq_ns ON seq_ns.oid = seq_cls.relnamespace AND seq_ns.nspname = s.schemaname
-      LEFT JOIN pg_depend dep ON dep.objid = seq_cls.oid AND dep.deptype = 'a'
+      LEFT JOIN pg_depend dep ON dep.objid = seq_cls.oid AND dep.deptype IN ('a', 'i')
       LEFT JOIN pg_class t ON t.oid = dep.refobjid
       LEFT JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = dep.refobjsubid
       WHERE s.schemaname = $1
@@ -245,11 +271,14 @@ export async function generarRespaldoSQL({ soloEstructura = false, incluirSesion
     }
 
     // 4. Datos (INSERTs)
+    const tablasDatosOmitidos = new Set();
     if (!soloEstructura) {
       lines.push('-- 4. DATOS');
       for (const tbl of tables) {
-        if (!incluirSesiones && TABLAS_EXCLUIDAS_DATOS_DEFECTO.has(tbl.nombre.toLowerCase())) {
-          lines.push(`-- Tabla ${tbl.nombre}: datos omitidos por seguridad (sesiones activas).`);
+        if (esTablaOmitida(tbl.nombre, { soloEstructura, incluirSesiones, incluirPush })) {
+          const meta = TABLAS_SENSIBLES.get(tbl.nombre.toLowerCase());
+          lines.push(`-- Tabla ${tbl.nombre}: datos omitidos por seguridad (${meta?.motivo || 'solo estructura'}).`);
+          tablasDatosOmitidos.add(tbl.nombre.toLowerCase());
           continue;
         }
 
@@ -264,9 +293,22 @@ export async function generarRespaldoSQL({ soloEstructura = false, incluirSesion
           ORDER BY a.attnum
         `, [tbl.oid]);
 
+        const { rows: pkCols } = await client.query(`
+          SELECT a.attname AS nombre
+          FROM pg_constraint con
+          JOIN unnest(con.conkey) WITH ORDINALITY AS k(attnum, ord) ON true
+          JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.attnum
+          WHERE con.conrelid = $1 AND con.contype = 'p'
+          ORDER BY k.ord
+        `, [tbl.oid]);
+
+        const orderByClause = pkCols.length > 0
+          ? ` ORDER BY ${pkCols.map((c) => `${quoteIdent(c.nombre)} ASC`).join(', ')}`
+          : '';
+
         const colNames = cols.map((c) => quoteIdent(c.nombre)).join(', ');
         const { rows: dataRows } = await client.query(
-          `SELECT * FROM ${quoteIdent(SCHEMA)}.${quoteIdent(tbl.nombre)}`
+          `SELECT * FROM ${quoteIdent(SCHEMA)}.${quoteIdent(tbl.nombre)}${orderByClause}`
         );
 
         if (dataRows.length === 0) {
@@ -331,6 +373,10 @@ export async function generarRespaldoSQL({ soloEstructura = false, incluirSesion
     if (!soloEstructura && sequences.length > 0) {
       lines.push('-- 7. SINCRONIZACIÓN DE SECUENCIAS');
       for (const seq of sequences) {
+        if (seq.owner_table && tablasDatosOmitidos.has(seq.owner_table.toLowerCase())) {
+          lines.push(`-- Secuencia ${seq.nombre}: omitida (tabla ${seq.owner_table} sin datos en respaldo).`);
+          continue;
+        }
         const { rows: [seqState] } = await client.query(
           `SELECT last_value, is_called FROM ${quoteIdent(SCHEMA)}.${quoteIdent(seq.nombre)}`
         );

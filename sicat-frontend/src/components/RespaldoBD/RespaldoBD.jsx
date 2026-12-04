@@ -11,6 +11,7 @@ function RespaldoBD() {
   const [downloading, setDownloading] = useState(false);
   const [soloEstructura, setSoloEstructura] = useState(false);
   const [incluirSesiones, setIncluirSesiones] = useState(false);
+  const [incluirPush, setIncluirPush] = useState(false);
   const [search, setSearch] = useState('');
   const [copiedCmd, setCopiedCmd] = useState(false);
   const [message, setMessage] = useState({ type: '', text: '' });
@@ -59,6 +60,7 @@ function RespaldoBD() {
         params: {
           solo_estructura: soloEstructura,
           incluir_sesiones: soloEstructura ? false : incluirSesiones,
+          incluir_push: soloEstructura ? false : incluirPush,
         },
         responseType: 'blob',
       });
@@ -123,7 +125,11 @@ function RespaldoBD() {
               </span>
               Respaldo de Base de Datos
             </h1>
-            
+            <p className="rbd-header__subtitle">
+              {resumen?.pg_version
+                ? `PostgreSQL ${resumen.pg_version} · Esquema public (CFDI 4.0 / REP 2.0 y Push)`
+                : 'Esquema public (CFDI 4.0 / REP 2.0 y Push)'}
+            </p>
           </div>
 
           <div className="rbd-header__actions">
@@ -255,10 +261,13 @@ function RespaldoBD() {
               <div className="rbd-kpi__value">
                 {loading
                   ? '…'
-                  : `${resumen?.total_enums ?? 0} / ${resumen?.total_indices ?? 0} / ${resumen?.total_triggers ?? 0}`}
+                  : `${resumen?.total_enums ?? 0} / ${resumen?.total_indices ?? 0} / ${resumen?.total_fks ?? 0}`}
               </div>
               <div className="rbd-kpi__hint">
-                ENUMs · Índices · Triggers · {resumen?.total_funciones ?? 0} fn
+                ENUMs · Índices · FKs · {resumen?.total_secuencias ?? 0} seq
+                {(resumen?.total_triggers || resumen?.total_funciones)
+                  ? ` · ${resumen?.total_triggers ?? 0} tg / ${resumen?.total_funciones ?? 0} fn`
+                  : ''}
               </div>
             </div>
           </div>
@@ -301,7 +310,10 @@ function RespaldoBD() {
                 onChange={(e) => {
                   const checked = e.target.checked;
                   setSoloEstructura(checked);
-                  if (checked) setIncluirSesiones(false);
+                  if (checked) {
+                    setIncluirSesiones(false);
+                    setIncluirPush(false);
+                  }
                 }}
                 disabled={downloading}
               />
@@ -319,23 +331,32 @@ function RespaldoBD() {
               <span className="rbd-switch__track" aria-hidden="true" />
               <span className="rbd-switch__label">Incluir sesiones activas</span>
             </label>
+
+            <label className={`rbd-switch ${soloEstructura ? 'rbd-switch--disabled' : ''}`}>
+              <input
+                type="checkbox"
+                checked={incluirPush}
+                onChange={(e) => setIncluirPush(e.target.checked)}
+                disabled={downloading || soloEstructura}
+              />
+              <span className="rbd-switch__track" aria-hidden="true" />
+              <span className="rbd-switch__label">Incluir tokens push (dispositivos_push)</span>
+            </label>
           </div>
         </div>
 
         <section className="rbd-notes-bar" aria-label="Notas operativas">
           <div className="rbd-note-card">
-            <h2 className="rbd-note-card__title">Contraseñas</h2>
+            <h2 className="rbd-note-card__title">Contraseñas y Tokens</h2>
             <p className="rbd-note-card__text">
-              El respaldo completo incluye datos operativos y hashes bcrypt de{' '}
-              usuarios.
+              El respaldo completo incluye datos operativos y hashes bcrypt; sesiones y tokens push FCM se omiten por defecto salvo que los habilites.
             </p>
           </div>
 
           <div className="rbd-note-card">
             <h2 className="rbd-note-card__title">Supabase Storage</h2>
             <p className="rbd-note-card__text">
-              Los PDF y XML de facturas viven en el bucket de Storage (PostgreSQL solo guarda sus URLs),
-              al cambiar de proveedor respalda también ese bucket.
+              Los PDF y XML de facturas CFDI y complementos de pago (REP 2.0) viven en el bucket de Storage (PostgreSQL solo guarda sus rutas).
             </p>
           </div>
 
@@ -385,9 +406,19 @@ function RespaldoBD() {
                 </thead>
                 <tbody>
                   {tablasFiltradas.map((t) => {
-                    const incluyeDatos =
-                      !soloEstructura &&
-                      (!t.excluye_datos_por_defecto || incluirSesiones);
+                    const clave = t.clave_exclusion || (t.tabla === 'sesiones' ? 'sesiones' : null);
+                    let incluyeDatos = !soloEstructura;
+                    if (incluyeDatos) {
+                      if (clave === 'sesiones') incluyeDatos = incluirSesiones;
+                      else if (clave === 'push') incluyeDatos = incluirPush;
+                      else if (t.excluye_datos_por_defecto) incluyeDatos = false;
+                    }
+                    const etiquetaSoloEst =
+                      clave === 'sesiones'
+                        ? 'Solo estructura (sesiones)'
+                        : clave === 'push'
+                          ? 'Solo estructura (tokens push)'
+                          : 'Solo estructura';
                     return (
                       <tr key={t.tabla}>
                         <td className="rbd-mono">{t.tabla}</td>
@@ -395,7 +426,7 @@ function RespaldoBD() {
                         <td>{t.tamano}</td>
                         <td>
                           <span className={`rbd-badge ${incluyeDatos ? 'rbd-badge--ok' : 'rbd-badge--muted'}`}>
-                            {incluyeDatos ? 'Incluido' : 'Solo estructura'}
+                            {incluyeDatos ? 'Incluido' : etiquetaSoloEst}
                           </span>
                         </td>
                       </tr>

@@ -28,9 +28,10 @@ export async function getResumen(req, res) {
 export async function descargarSQL(req, res) {
   const soloEstructura = req.query.solo_estructura === 'true' || req.query.solo_estructura === '1';
   const incluirSesiones = req.query.incluir_sesiones === 'true' || req.query.incluir_sesiones === '1';
+  const incluirPush = req.query.incluir_push === 'true' || req.query.incluir_push === '1';
 
   try {
-    const sql = await generarRespaldoSQL({ soloEstructura, incluirSesiones });
+    const sql = await generarRespaldoSQL({ soloEstructura, incluirSesiones, incluirPush });
     const ahora = new Date();
     const pad = (n) => String(n).padStart(2, '0');
     const sello = `${ahora.getFullYear()}-${pad(ahora.getMonth() + 1)}-${pad(ahora.getDate())}_${pad(ahora.getHours())}-${pad(ahora.getMinutes())}`;

@@ -268,6 +268,17 @@ CREATE TABLE NOTIFICACION_CORREO (
     )
 );
 
+CREATE TABLE DISPOSITIVOS_PUSH (
+    id_dispositivo SERIAL PRIMARY KEY,
+    id_usuario     INT NOT NULL,
+    fcm_token      TEXT NOT NULL UNIQUE,
+    plataforma     VARCHAR(20) NOT NULL DEFAULT 'android',
+    creado_en      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    actualizado_en TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT fk_usuarioDP FOREIGN KEY (id_usuario)
+        REFERENCES USUARIOS(id_usuario) ON DELETE CASCADE
+);
+
 -- ============================
 -- ÍNDICES DE RENDIMIENTO
 -- ============================
@@ -287,3 +298,4 @@ CREATE INDEX idx_sesiones_usuario_activa    ON SESIONES (id_usuario) WHERE revoc
 CREATE INDEX idx_sesiones_expira            ON SESIONES (expira_en);
 CREATE UNIQUE INDEX uq_notificacion_correo_usuario ON NOTIFICACION_CORREO (id_usuario) WHERE id_usuario IS NOT NULL;
 CREATE UNIQUE INDEX uq_notificacion_correo_externo ON NOTIFICACION_CORREO (LOWER(correo)) WHERE id_usuario IS NULL;
+CREATE INDEX idx_dispositivos_push_id_usuario      ON DISPOSITIVOS_PUSH (id_usuario);
