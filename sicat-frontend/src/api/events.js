@@ -162,9 +162,6 @@ export function subscribeToEvents(onEvent) {
     if(isMobileApp() || typeof onEvent !== 'function'){
         return () => {};
     }
-    if (typeof onEvent !== 'function') {
-        return () => {};
-    }
 
     attachLifecycleListeners();
     sessionRevoked = false;

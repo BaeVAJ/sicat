@@ -347,6 +347,7 @@
 }
 
 @media (max-width: 768px) {
+    
     /* 1. Ocultar la barra lateral de escritorio */
     .desktop-sidebar {
         display: none !important;
