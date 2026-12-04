@@ -201,16 +201,18 @@ export async function getById(req, res) {
     );
 
     const { rows: facturas } = await pool.query(
-      `SELECT f.id_factura, f.uuid_fiscal, f.folio, f.fecha_emision,
-              f.monto_subtotal, f.monto_iva, f.metodo_pago, f.estado,
+      `SELECT f.id_factura, f.uuid_fiscal, f.folio, f.fecha_emision, f.moneda,
+              f.monto_subtotal, f.monto_iva, f.monto_total, f.metodo_pago, f.estado,
               (f.archivo_url IS NOT NULL) AS tiene_pdf,
               (f.archivo_xml_url IS NOT NULL) AS tiene_xml,
-              COALESCE(df.pagado, 0)::numeric(10,2) AS pagado
+              COALESCE(df.pagado, 0)::numeric(12,2) AS pagado
        FROM FACTURA f
        LEFT JOIN (
-         SELECT id_factura, SUM(monto_pago) AS pagado
-         FROM DETALLES_FACTURA
-         GROUP BY id_factura
+         SELECT d.id_factura, SUM(d.monto_pago) AS pagado
+         FROM COMPLEMENTO_DOCTO d
+         JOIN COMPLEMENTO_PAGO cp ON cp.id_complemento = d.id_complemento
+         WHERE cp.estatus_rep IN ('PENDIENTE_REP', 'TIMBRADO')
+         GROUP BY d.id_factura
        ) df ON df.id_factura = f.id_factura
        WHERE f.id_compra = $1
        ORDER BY f.fecha_emision DESC NULLS LAST, f.id_factura DESC`,

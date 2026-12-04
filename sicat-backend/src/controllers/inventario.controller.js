@@ -151,13 +151,15 @@ export async function getFacturas(req, res) {
              f.folio,
              f.uuid_fiscal,
              f.fecha_emision,
+             f.moneda,
              f.metodo_pago,
              f.estado AS estado_factura,
              f.monto_subtotal,
              f.monto_iva,
+             f.monto_total,
              (f.archivo_url IS NOT NULL) AS tiene_pdf,
              (f.archivo_xml_url IS NOT NULL) AS tiene_xml,
-             COALESCE(df.pagado, 0)::numeric(10,2) AS pagado
+             COALESCE(df.pagado, 0)::numeric(12,2) AS pagado
       FROM DETALLE_COMPRA dc
       JOIN COMPRA c ON c.id_compra = dc.id_compra
       JOIN PROVEEDOR p ON p.id_proveedor = c.id_proveedor
@@ -165,9 +167,11 @@ export async function getFacturas(req, res) {
       LEFT JOIN DEPARTAMENTO d ON d.id_departamento = dc.id_departamento
       LEFT JOIN FACTURA f ON f.id_compra = c.id_compra
       LEFT JOIN (
-        SELECT id_factura, SUM(monto_pago) AS pagado
-        FROM DETALLES_FACTURA
-        GROUP BY id_factura
+        SELECT d.id_factura, SUM(d.monto_pago) AS pagado
+        FROM COMPLEMENTO_DOCTO d
+        JOIN COMPLEMENTO_PAGO cp ON cp.id_complemento = d.id_complemento
+        WHERE cp.estatus_rep IN ('PENDIENTE_REP', 'TIMBRADO')
+        GROUP BY d.id_factura
       ) df ON df.id_factura = f.id_factura
       WHERE dc.id_producto = $1
         AND ($2::int IS NULL OR dc.id_departamento = $2 OR dc.id_departamento IS NULL)

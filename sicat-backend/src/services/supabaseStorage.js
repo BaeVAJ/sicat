@@ -193,8 +193,9 @@ export async function subirXmlFactura(buffer, originalName = 'factura.xml') {
   const client = getSupabaseClient();
 
   const cleanName = originalName.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const baseName = cleanName.replace(/\.xml$/i, '') || 'factura';
   const uniquePrefix = `${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-  const filePath = `facturas_xml_${uniquePrefix}_${cleanName.endsWith('.xml') ? cleanName : cleanName + '.xml'}`;
+  const filePath = `facturas_xml_${uniquePrefix}_${baseName}.xml`;
 
   const { error: uploadError } = await client.storage
     .from(BUCKET_NAME)
