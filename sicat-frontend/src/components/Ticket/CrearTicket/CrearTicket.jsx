@@ -274,7 +274,7 @@ function CrearTicket() {
                     {/* Departamento: Si es administrador puede elegirlo, si no, se fija automáticamente al suyo */}
                     <div className="ticket-field">
                         <label htmlFor="ticket-dep" className="ticket-field__label">
-                            {isAdmin ? 'Departamento de Destino' : 'Departamento Asignado'}
+                            {isAdmin ? 'Departamento de Origen' : 'Departamento Asignado'}
                         </label>
                         <div className="ticket-field__wrapper">
                             <span className="ticket-field__icon" aria-hidden="true">
