@@ -112,41 +112,65 @@ CREATE TABLE CODIGO_PAGO (
 );
 
 CREATE TABLE FACTURA (
-    id_factura      SERIAL PRIMARY KEY,
-    id_compra       INT,
-    uuid_fiscal     UUID NOT NULL,
-    rfc_emisor      CHAR(13),
-    rfc_receptor    CHAR(13),
-    fecha_emision   TIMESTAMPTZ,
-    monto_subtotal  NUMERIC(10,2),
-    monto_iva       NUMERIC(10,2),
-    metodo_pago     metodo_pago_t,
-    uso_cfdi        uso_cfdi_t NOT NULL,
-    archivo_url     TEXT,
-    archivo_xml_url TEXT,
-    estado          estado_factura_t NOT NULL DEFAULT 'PENDIENTE',
-    folio           VARCHAR(50),
-    CONSTRAINT fk_compraF FOREIGN KEY (id_compra)
-        REFERENCES COMPRA(id_compra)
+    id_factura             SERIAL PRIMARY KEY,
+    id_compra              INT REFERENCES COMPRA(id_compra) ON DELETE SET NULL,
+    tipo_comprobante       CHAR(1) NOT NULL DEFAULT 'I' CHECK (tipo_comprobante IN ('I', 'E')),
+    id_factura_relacionada INT REFERENCES FACTURA(id_factura) ON DELETE SET NULL,
+    uuid_fiscal            UUID NOT NULL UNIQUE,
+    uuid_sustituye         UUID,
+    motivo_cancelacion     VARCHAR(2) CHECK (motivo_cancelacion IS NULL OR motivo_cancelacion IN ('01', '02', '03', '04')),
+    folio                  VARCHAR(50),
+    rfc_emisor             CHAR(13),
+    rfc_receptor           CHAR(13),
+    fecha_emision          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    moneda                 CHAR(3) NOT NULL DEFAULT 'MXN',
+    tipo_cambio            NUMERIC(12,6) NOT NULL DEFAULT 1 CHECK (tipo_cambio > 0),
+    monto_subtotal         NUMERIC(12,2) NOT NULL DEFAULT 0,
+    monto_descuento        NUMERIC(12,2) NOT NULL DEFAULT 0,
+    monto_iva              NUMERIC(12,2) NOT NULL DEFAULT 0,
+    monto_ieps             NUMERIC(12,2) NOT NULL DEFAULT 0,
+    monto_retenciones      NUMERIC(12,2) NOT NULL DEFAULT 0,
+    monto_total            NUMERIC(12,2) NOT NULL CHECK (monto_total >= 0),
+    metodo_pago            metodo_pago_t NOT NULL DEFAULT 'PUE',
+    forma_pago             VARCHAR(10),
+    uso_cfdi               uso_cfdi_t NOT NULL DEFAULT 'G01',
+    archivo_url            TEXT,
+    archivo_xml_url        TEXT,
+    estado                 estado_factura_t NOT NULL DEFAULT 'PENDIENTE',
+    creado_en              TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE TABLE DETALLES_FACTURA (
-    id_detalle_factura SERIAL PRIMARY KEY,
-    id_factura         INT NOT NULL,
-    num_pago           INT,
-    codigo_pago        TEXT,
-    fecha_pago         TIMESTAMPTZ NOT NULL,
-    saldo_anterior     NUMERIC(10,2),
-    monto_pago         NUMERIC(10,2) NOT NULL,
-    forma_pago         VARCHAR(100),
-    falta_pagar        NUMERIC(10,2),
-    url_pdf            TEXT,
-    url_xml            TEXT,
-    CONSTRAINT fk_facturaDF FOREIGN KEY (id_factura)
-        REFERENCES FACTURA(id_factura) ON DELETE CASCADE,
-    CONSTRAINT fk_codigo_pagoDF FOREIGN KEY (codigo_pago)
-        REFERENCES CODIGO_PAGO(codigo_pago),
-    CONSTRAINT uq_detalle_factura_num_pago UNIQUE (id_factura, num_pago)
+CREATE TABLE COMPLEMENTO_PAGO (
+    id_complemento   SERIAL PRIMARY KEY,
+    uuid_complemento UUID UNIQUE,
+    uuid_sustituye   UUID,
+    folio            VARCHAR(50),
+    fecha_emision    TIMESTAMPTZ,
+    fecha_pago       TIMESTAMPTZ NOT NULL,
+    fecha_limite_rep DATE NOT NULL,
+    codigo_pago      TEXT REFERENCES CODIGO_PAGO(codigo_pago),
+    forma_pago       VARCHAR(100),
+    moneda_pago      CHAR(3) NOT NULL DEFAULT 'MXN',
+    tipo_cambio_pago NUMERIC(12,6) NOT NULL DEFAULT 1 CHECK (tipo_cambio_pago > 0),
+    monto_total      NUMERIC(12,2) NOT NULL CHECK (monto_total > 0),
+    estatus_rep      VARCHAR(15) NOT NULL DEFAULT 'TIMBRADO' CHECK (estatus_rep IN ('PENDIENTE_REP', 'TIMBRADO', 'CANCELADO')),
+    url_pdf          TEXT,
+    url_xml          TEXT,
+    creado_en        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE COMPLEMENTO_DOCTO (
+    id_docto        SERIAL PRIMARY KEY,
+    id_complemento  INT NOT NULL REFERENCES COMPLEMENTO_PAGO(id_complemento) ON DELETE CASCADE,
+    id_factura      INT NOT NULL REFERENCES FACTURA(id_factura) ON DELETE CASCADE,
+    num_parcialidad INT NOT NULL CHECK (num_parcialidad >= 1),
+    moneda_dr       CHAR(3) NOT NULL DEFAULT 'MXN',
+    equivalencia_dr NUMERIC(12,6) NOT NULL DEFAULT 1 CHECK (equivalencia_dr > 0),
+    objeto_imp_dr   VARCHAR(4) NOT NULL DEFAULT '02',
+    saldo_anterior  NUMERIC(12,2) NOT NULL CHECK (saldo_anterior >= 0),
+    monto_pago      NUMERIC(12,2) NOT NULL CHECK (monto_pago > 0),
+    saldo_insoluto  NUMERIC(12,2) NOT NULL CHECK (saldo_insoluto >= 0),
+    CONSTRAINT uq_complemento_docto_comp_fact UNIQUE (id_complemento, id_factura)
 );
 
 CREATE TABLE INVENTARIO (
@@ -245,65 +269,6 @@ CREATE TABLE NOTIFICACION_CORREO (
 );
 
 -- ============================
--- FUNCIONES Y TRIGGERS
--- ============================
-
-CREATE OR REPLACE FUNCTION fn_recalcular_estado_factura_ppd()
-RETURNS TRIGGER
-LANGUAGE plpgsql
-AS $$
-DECLARE
-    v_id     INT := COALESCE(NEW.id_factura, OLD.id_factura);
-    v_metodo metodo_pago_t;
-    v_estado estado_factura_t;
-    v_total  NUMERIC(10,2);
-    v_pagado NUMERIC(10,2);
-    v_nuevo  estado_factura_t;
-BEGIN
-    SELECT metodo_pago, estado,
-           COALESCE(monto_subtotal, 0) + COALESCE(monto_iva, 0)
-      INTO v_metodo, v_estado, v_total
-    FROM FACTURA
-    WHERE id_factura = v_id;
-
-    IF NOT FOUND OR v_metodo IS DISTINCT FROM 'PPD'::metodo_pago_t THEN
-        RETURN NULL;
-    END IF;
-
-    IF v_estado = 'CANCELADO'::estado_factura_t THEN
-        RETURN NULL;
-    END IF;
-
-    SELECT COALESCE(SUM(monto_pago), 0)
-      INTO v_pagado
-    FROM DETALLES_FACTURA
-    WHERE id_factura = v_id;
-
-    IF v_total > 0 AND v_pagado >= v_total THEN
-        v_nuevo := 'PAGADO';
-    ELSIF v_pagado > 0 THEN
-        v_nuevo := 'PAGO_PARCIAL';
-    ELSE
-        v_nuevo := 'PENDIENTE';
-    END IF;
-
-    IF v_estado IS DISTINCT FROM v_nuevo THEN
-        UPDATE FACTURA SET estado = v_nuevo WHERE id_factura = v_id;
-    END IF;
-
-    RETURN NULL;
-END;
-$$;
-
-CREATE TRIGGER trg_recalcular_estado_factura_ppd
-    AFTER INSERT OR UPDATE OR DELETE ON DETALLES_FACTURA
-    FOR EACH ROW EXECUTE FUNCTION fn_recalcular_estado_factura_ppd();
-
-CREATE TRIGGER trg_recalcular_estado_factura_ppd_montos
-    AFTER INSERT OR UPDATE OF monto_subtotal, monto_iva, metodo_pago ON FACTURA
-    FOR EACH ROW EXECUTE FUNCTION fn_recalcular_estado_factura_ppd();
-
--- ============================
 -- ÍNDICES DE RENDIMIENTO
 -- ============================
 
@@ -311,6 +276,11 @@ CREATE INDEX idx_detalle_compra_id_compra   ON DETALLE_COMPRA (id_compra);
 CREATE INDEX idx_detalle_compra_id_producto ON DETALLE_COMPRA (id_producto);
 CREATE INDEX idx_factura_id_compra          ON FACTURA (id_compra);
 CREATE INDEX idx_factura_folio              ON FACTURA (folio);
+CREATE INDEX idx_factura_relacionada        ON FACTURA (id_factura_relacionada);
+CREATE INDEX idx_factura_estado_metodo      ON FACTURA (estado, metodo_pago);
+CREATE INDEX idx_complemento_pago_estatus_limite ON COMPLEMENTO_PAGO (estatus_rep, fecha_limite_rep);
+CREATE INDEX idx_complemento_docto_factura       ON COMPLEMENTO_DOCTO (id_factura);
+CREATE INDEX idx_complemento_docto_complemento   ON COMPLEMENTO_DOCTO (id_complemento);
 CREATE INDEX idx_pedido_material_id_usuario ON PEDIDO_MATERIAL (id_usuario);
 CREATE INDEX idx_asignacion_id_departamento ON ASIGNACION (id_departamento);
 CREATE INDEX idx_sesiones_usuario_activa    ON SESIONES (id_usuario) WHERE revocada_en IS NULL;
