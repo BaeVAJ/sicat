@@ -106,19 +106,19 @@ function construirCorreoTicket(ticket, contexto) {
   <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e2e8f0;">
     <tr>
       <td style="padding:20px 24px;background:#1e293b;color:#f8fafc;">
-        <div style="display:flex;justify-content:center;align-items:center;font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#94a3b8;font-weight:700;">• SICAT •</div>
-        <h1 style="display:flex;justify-content:center;align-items:center;margin:6px 0 0;font-size:20px;line-height:1.3;color:#ffffff;">Nuevo Ticket #${escapeHtml(idTicket)}</h1>
+        <div style="display:flex;justify-content:center;align-items:center;font-size:16px;letter-spacing:0.08em;text-transform:uppercase;color:#94a3b8;font-weight:700;">• SICAT •</div>
+        <h1 style="display:flex;justify-content:center;align-items:center;margin:6px 0 0;font-size:24px;line-height:1.3;color:#ffffff;">Nuevo Ticket #${escapeHtml(idTicket)}</h1>
       </td>
     </tr>
     <tr>
       <td style="padding:24px;">
         <div style="margin-bottom:18px;">
-          <span style="display:inline-block;padding:4px 10px;border-radius:999px;background:${prioridadBg};color:${prioridadColor};font-size:12px;font-weight:700;letter-spacing:0.04em;">
+          <span style="display:inline-block;padding:4px 10px;border-radius:999px;background:${prioridadBg};color:${prioridadColor};font-size:16px;font-weight:700;letter-spacing:0.04em;">
             Prioridad: ${prioridadTexto}
           </span>
         </div>
 
-        <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;margin-bottom:18px;font-size:14px;">
+        <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;margin-bottom:18px;font-size:18px;">
           <tr>
             <td style="padding:8px 0;color:#64748b;width:140px;vertical-align:top;"><strong>Solicitante:</strong></td>
             <td style="padding:8px 0;color:#0f172a;">${solicitanteTexto}</td>
@@ -134,8 +134,8 @@ function construirCorreoTicket(ticket, contexto) {
         </table>
 
         <div style="padding:14px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;">
-          <div style="font-size:12px;font-weight:700;text-transform:uppercase;color:#64748b;margin-bottom:6px;">Descripción</div>
-          <div style="font-size:14px;line-height:1.55;color:#1e293b;white-space:pre-wrap;">${escapeHtml(descripcion)}</div>
+          <div style="font-size:16px;font-weight:700;text-transform:uppercase;color:#64748b;margin-bottom:6px;">Descripción</div>
+          <div style="font-size:18px;line-height:1.55;color:#1e293b;white-space:pre-wrap;">${escapeHtml(descripcion)}</div>
         </div>
       </td>
     </tr>
@@ -194,9 +194,6 @@ export async function notificarTicketCreado(ticket) {
   }
 }
 
-/**
- * Registra una sola vez el listener de eventBus para enviar correos al crearse tickets.
- */
 export function iniciarNotificacionesCorreo() {
   if (listenerRegistrado) return;
   listenerRegistrado = true;
