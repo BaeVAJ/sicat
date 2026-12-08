@@ -32,6 +32,8 @@ function CrearTicket() {
     const [usuarioTicket, setUsuarioTicket] = useState(() => (isAdmin ? '' : String(usuario?.id_usuario ?? '')));
     const [usuarios, setUsuarios] = useState([]);
     const [loadingUsers, setLoadingUsers] = useState(false);
+    const [isEdited, setIsEdited] = useState(false);
+    const [oldFechaLimite, setOldFechaLimite] = useState(fechaLimite);
 
     const MAX_DESC = 500;
 
@@ -249,6 +251,33 @@ function CrearTicket() {
         }
     };
 
+    const handleDateChange = (e) => {
+        if(e){
+            setFechaLimite(e.target.value);
+            setIsEdited(true);
+            setOldFechaLimite(e.target.value);
+        }
+    }
+
+    const handleUrgenteChange = (checked) => {
+        setUrgente(checked);
+        
+        if(!isEdited && checked){
+            setFechaLimite(fechaLocalIso(0));
+        }
+        if(!checked && !isEdited){
+            setFechaLimite(fechaLocalIso(3));
+        }
+
+        if(!checked && isEdited){
+            setFechaLimite(oldFechaLimite);
+        }
+        if(checked && isEdited){
+            setOldFechaLimite(fechaLimite);
+            setFechaLimite(fechaLocalIso(0));
+        }
+    }
+
     return (
         <div className="ticket-page">
             <div className="ticket-card">
@@ -416,7 +445,7 @@ function CrearTicket() {
                             className="ticket-field__select"
                             value={fechaLimite}
                             min={fechaLocalIso(0)}
-                            onChange={(e) => setFechaLimite(e.target.value)}
+                            onChange={(e) => handleDateChange(e)}
                             required
                         />
                         <span style={{ fontSize: '0.74rem', color: 'rgba(148, 163, 184, 0.7)', marginTop: '4px', display: 'block' }}>
@@ -430,7 +459,7 @@ function CrearTicket() {
                             <input
                                 type="checkbox"
                                 checked={urgente}
-                                onChange={(e) => setUrgente(e.target.checked)}
+                                onChange={(e) => handleUrgenteChange(e.target.checked)}
                                 className="ticket-urgente-checkbox"
                             />
                             <div className={`ticket-urgente-btn ${urgente ? 'ticket-urgente-btn--active' : ''}`}>
