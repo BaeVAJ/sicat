@@ -152,6 +152,8 @@
     display: flex;
     align-items: center;
     justify-content: flex-end;
+    flex-wrap: wrap;
+    max-width: 100%;
     gap: 0.55rem;
     flex: 0 0 auto;
 }
@@ -183,6 +185,9 @@
     justify-content: center;
     gap: 0.5rem;
     min-height: 2.35rem;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
     padding: 0.55rem 1.05rem;
     color: #cbd5e1;
     background: rgba(30, 41, 59, 0.75);
@@ -891,17 +896,51 @@
     }
 
     .tickets-filters {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         width: 100%;
-        justify-content: stretch;
+        gap: 0.55rem;
     }
 
     .tickets-checklist,
     .tickets-date-filter {
-        flex: 1;
+        min-width: 0;
     }
 
     .tickets-filters .tickets-btn {
         width: 100%;
+        min-width: 0;
+        padding: 0.55rem 0.7rem;
+        gap: 0.4rem;
+        box-sizing: border-box;
+    }
+
+    .tickets-filters .tickets-select {
+        grid-column: 1 / -1;
+        width: 100%;
+        min-width: 0;
+        max-width: 100%;
+        box-sizing: border-box;
+    }
+
+    .tickets-filters .tickets-btn--clear {
+        grid-column: 1 / -1;
+        order: 3;
+    }
+
+    .tickets-checklist-items {
+        left: 0;
+        right: auto;
+        min-width: max(100%, 190px);
+        max-width: calc(100vw - 2.5rem);
+        box-sizing: border-box;
+    }
+
+    .tickets-date-options {
+        right: 0;
+        left: auto;
+        max-width: calc(100vw - 2.5rem);
+        box-sizing: border-box;
     }
 
     .hide-on-mobile {
@@ -932,5 +971,19 @@
 
     .dash-stat__count {
         font-size: 1.2rem;
+    }
+}
+
+@media (max-width: 360px) {
+    .tickets-filters {
+        grid-template-columns: 1fr;
+    }
+
+    .tickets-checklist-items,
+    .tickets-date-options {
+        left: 0;
+        right: 0;
+        min-width: 0;
+        width: 100%;
     }
 }
